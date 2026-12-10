@@ -179,6 +179,18 @@ _PAGE_CSS = """
   font-size: 14px;
 }
 .banner a { color: #ffd5bd; font-weight: 600; }
+.diag {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  max-width: 560px;
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.diag b { color: var(--pixel); font-weight: 600; }
+.diag b.bad { color: var(--warn-text); }
 .foot {
   display: flex;
   gap: 16px;
@@ -330,7 +342,55 @@ _PAGE_JS = """
       .finally(function () { location.href = 'login'; });
   });
 
+  // ---- diagnostics --------------------------------------------------
+  // Same numbers the Network menu shows on the OLED, polled slowly: they
+  // come from the refresh cycle anyway, so five seconds is plenty.
+
+  function setText(id, text, bad) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('bad', !!bad);
+  }
+
+  function ms(value) {
+    if (value === null || value === undefined) return '--';
+    return (value >= 10 ? value.toFixed(0) : value.toFixed(1)) + ' ms';
+  }
+
+  function ntpText(d) {
+    if (!d.ntp_synced) return 'not synced';
+    var age = d.ntp_age_s;
+    if (age === null || age === undefined) return 'sync';
+    if (age < 120) return 'sync ' + Math.round(age) + 's';
+    if (age < 7200) return 'sync ' + Math.round(age / 60) + 'm';
+    return 'sync ' + (age / 3600).toFixed(1) + 'h';
+  }
+
+  function pollNet() {
+    fetch('api/net', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d) return;
+        var link = d.carrier
+          ? (d.link_speed ? d.link_speed + 'M' : 'up --')
+            + (d.link_duplex ? ' ' + d.link_duplex : '')
+          : 'down';
+        setText('d-link', link, !d.carrier);
+        setText('d-gw', ms(d.gw_ms), !d.gw_ok);
+        setText('d-wan', ms(d.wan_ms), !d.wan_ok);
+        setText('d-ntp', ntpText(d), !d.ntp_synced);
+        setText('d-rate',
+          Math.round(d.rx_kbs) + ' / ' + Math.round(d.tx_kbs) + ' kB/s',
+          false);
+        setText('d-dns', ms(d.dns_ms), false);
+      })
+      .catch(function () { /* keep the last values */ })
+      .finally(function () { setTimeout(pollNet, 5000); });
+  }
+
   poll();
+  pollNet();
 })();
 """
 
@@ -354,6 +414,14 @@ _PAGE_HTML = """<!doctype html>
     <div class="hold" id="hold"></div>
   </div>
   <div class="buttons">%(buttons)s</div>
+</div>
+<div class="diag" id="diag">
+  <span>Link <b id="d-link">--</b></span>
+  <span>GW <b id="d-gw">--</b></span>
+  <span>WAN <b id="d-wan">--</b></span>
+  <span>NTP <b id="d-ntp">--</b></span>
+  <span>RX/TX <b id="d-rate">--</b></span>
+  <span>DNS <b id="d-dns">--</b></span>
 </div>
 <div class="foot">
   <span class="muted">pihole-display v%(version)s</span>

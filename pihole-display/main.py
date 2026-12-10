@@ -22,8 +22,9 @@ import subprocess
 from functools import partial
 
 import config
+import net_diag
 from data import DataCache
-from display_manager import DisplayManager, Screen, UIMode
+from display_manager import DisplayManager, Screen, UIMode, normalize_rotation
 from button_handler import ButtonHandler, ButtonEvent
 from version import __version__
 
@@ -39,22 +40,51 @@ log = logging.getLogger('main')
 UPDATE_TIMEOUT = 1800
 
 
+def _human_bytes(count: int) -> str:
+    """Bytes as a short string for the 128 px display."""
+    value = float(count)
+    for unit in ('B', 'k', 'M', 'G'):
+        if value < 1024 or unit == 'G':
+            return f'{value:.0f}{unit}' if unit == 'B' else f'{value:.1f}{unit}'
+        value /= 1024
+    return f'{value:.1f}G'
+
+
 # ── Application ──────────────────────────────────────────────
 
 class App:  # pylint: disable=too-few-public-methods
     """Wire data, display, and button components into one application."""
 
     def __init__(self):
+        state = self._load_state()
+        self._rotate = self._saved_rotation(state)
         self._data = DataCache()
-        self._display = DisplayManager(self._data)
+        self._display = DisplayManager(self._data, rotate=self._rotate)
         self._buttons = ButtonHandler(self._on_button)
         self._running = False
         self._data_lock = threading.Lock()
         # _on_button is called from the GPIO thread and from the web
         # server's request threads, and it mutates display state.
         self._input_lock = threading.Lock()
-        self._screen_lock = self._load_state().get('screen_lock', False)
+        self._screen_lock = state.get('screen_lock', False)
         self._web = self._setup_web()
+
+    @staticmethod
+    def _saved_rotation(state: dict) -> int:
+        """Rotation from the state file, falling back to the config."""
+        if 'display_rotate' in state:
+            rotation = normalize_rotation(state['display_rotate'])
+            if rotation is not None:
+                return rotation
+            log.warning(
+                'Unsupported display_rotate in %s; using config',
+                config.STATE_FILE,
+            )
+        rotation = normalize_rotation(config.DISPLAY_ROTATE)
+        if rotation is None:
+            log.warning('DISPLAY_ROTATE must select 0° or 180°; using 180°')
+            return 2
+        return rotation
 
     def _setup_web(self):
         """Create the web server, or None when it is disabled or broken."""
@@ -71,7 +101,9 @@ class App:  # pylint: disable=too-few-public-methods
                     'Web UI still uses the default password - change it at '
                     'http://<host>:%d/', config.WEB_PORT,
                 )
-            return WebServer(self._display, self._on_button, auth)
+            return WebServer(
+                self._display, self._on_button, auth, data=self._data,
+            )
         except Exception as e:  # pylint: disable=broad-except
             log.error('Web server setup failed: %s', e)
             return None
@@ -90,7 +122,10 @@ class App:  # pylint: disable=too-few-public-methods
         try:
             os.makedirs(os.path.dirname(config.STATE_FILE), exist_ok=True)
             with open(config.STATE_FILE, 'w', encoding='utf-8') as f:
-                json.dump({'screen_lock': self._screen_lock}, f)
+                json.dump({
+                    'screen_lock': self._screen_lock,
+                    'display_rotate': self._rotate,
+                }, f)
         except OSError as e:
             log.error('Saving state failed: %s', e)
 
@@ -226,7 +261,8 @@ class App:  # pylint: disable=too-few-public-methods
             self._menu_status()
         elif screen == Screen.SYSTEM:
             self._menu_system()
-        # NETWORK has no menu
+        elif screen == Screen.NETWORK:
+            self._menu_network()
 
     def _menu_pihole(self):
         ph = self._data.pihole
@@ -252,6 +288,8 @@ class App:  # pylint: disable=too-few-public-methods
         self._display.show_menu([
             ('Clear cache', self._unbound_flush),
             ('Restart',     self._unbound_restart),
+            ('DNS latency', self._unbound_dns_latency,
+             lambda: self._fmt_ms(self._data.system.net.dns_ms)),
         ])
 
     def _menu_status(self):
@@ -285,7 +323,50 @@ class App:  # pylint: disable=too-few-public-methods
             (f'Screen lock: {lock}', partial(
                 self._confirm, lock_title, self._toggle_screen_lock,
             )),
+            ('Rotate screen', self._toggle_rotation,
+             f'{self._rotate * 90}\u00b0'),
         ])
+
+    def _menu_network(self):
+        """Status and tests for link, router, internet, clock, throughput."""
+        net = self._data.system.net
+        self._display.show_menu([
+            ('Ping GW',   self._net_ping_gw,
+             lambda: self._fmt_ms(self._data.system.net.gw_ms)),
+            ('Ping WAN',  self._net_ping_wan,
+             lambda: self._fmt_ms(self._data.system.net.wan_ms)),
+            ('Net test',  self._net_test,      ''),
+            ('NTP',       self._net_ntp_resync, self._ntp_value(net)),
+            ('RX/TX',     self._net_link_stats, self._rate_value(net)),
+            ('Link reset', partial(
+                self._confirm, 'Link reset?', self._net_iface_reset,
+            ), ''),
+        ], title='Network:')
+
+    @staticmethod
+    def _fmt_ms(ms) -> str:
+        """Latency as a short string; '--' while it is unknown."""
+        if ms is None:
+            return '--'
+        return f'{ms:.0f}ms' if ms >= 10 else f'{ms:.1f}ms'
+
+    @staticmethod
+    def _ntp_value(net) -> str:
+        """Clock state as menu value: age of the last sync, or '!'."""
+        if not net.ntp_synced:
+            return '!'
+        if net.ntp_age_s is None:
+            return 'sync'
+        if net.ntp_age_s < 120:
+            return f'{net.ntp_age_s:.0f}s'
+        if net.ntp_age_s < 7200:
+            return f'{net.ntp_age_s / 60:.0f}m'
+        return f'{net.ntp_age_s / 3600:.1f}h'
+
+    @staticmethod
+    def _rate_value(net) -> str:
+        """Receive/transmit rate as menu value."""
+        return f'{net.rx_kbs:.0f}/{net.tx_kbs:.0f}k'
 
     def _confirm(self, title: str, action):
         # 'No' comes first so it is preselected
@@ -303,6 +384,13 @@ class App:  # pylint: disable=too-few-public-methods
             'Screen lock\nON\n(hold * 5s)' if self._screen_lock
             else 'Screen lock\nOFF',
         )
+
+    def _toggle_rotation(self):
+        """Flip the display by 180 degrees and keep it that way."""
+        self._rotate = (self._rotate + 2) % 4
+        self._display.set_rotation(self._rotate)
+        self._save_state()
+        self._display.show_message(f'Rotation\n{self._rotate * 90}\u00b0')
 
     def _power(self, command: str):
         """Reboot or power off the system via systemctl."""
@@ -531,6 +619,148 @@ class App:  # pylint: disable=too-few-public-methods
     def _restart_all(self):
         self._pihole_restart()
         self._unbound_restart()
+
+    # ── Network diagnostics ──────────────────────────────────
+
+    def _unbound_dns_latency(self):
+        """Resolve DNS_TEST_NAME repeatedly and report min/avg/max."""
+        name = config.DNS_TEST_NAME
+        self._display.show_message(f'DNS {name}\n...', duration=15)
+        result = self._data.measure_dns()
+        if not result.ok:
+            self._display.show_message('DNS\nfailed!', duration=10)
+            return
+        self._display.show_message(
+            f'DNS {name}\n'
+            f'avg {self._fmt_ms(result.avg_ms)}\n'
+            f'{self._fmt_ms(result.min_ms)} - '
+            f'{self._fmt_ms(result.max_ms)}',
+            duration=10,
+        )
+
+    def _net_ping_gw(self):
+        """Three pings to the default gateway."""
+        gateway = self._data.system.gateway
+        if not gateway:
+            self._display.show_message('No gateway')
+            return
+        self._display.show_message(f'Ping\n{gateway}')
+        result = net_diag.ping(gateway, count=3, timeout=1)
+        self._trigger_refresh()
+        if result.ok:
+            self._display.show_message(
+                f'GW {self._fmt_ms(result.avg_ms)}\n'
+                f'{result.loss_percent:.0f}% loss',
+            )
+        else:
+            self._display.show_message('GW down!', duration=10)
+
+    def _net_ping_wan(self):
+        """Three pings towards the internet."""
+        host = config.NET_PING_WAN_HOST
+        self._display.show_message(f'Ping\n{host}')
+        result = net_diag.ping(host, count=3, timeout=2)
+        self._trigger_refresh()
+        if result.ok:
+            self._display.show_message(
+                f'WAN {self._fmt_ms(result.avg_ms)}\n'
+                f'{result.loss_percent:.0f}% loss',
+            )
+        else:
+            self._display.show_message('WAN down!', duration=10)
+
+    def _net_test(self):
+        """Run link, router, internet, clock and DNS checks in one go."""
+        with self._display.keep_awake():
+            self._display.show_message('Network\ntest...', duration=60)
+            link = net_diag.link_info()
+            gw = net_diag.ping(self._data.system.gateway, count=2, timeout=1)
+            wan = net_diag.ping(config.NET_PING_WAN_HOST, count=2, timeout=2)
+            ntp = net_diag.ntp_status()
+            dns = self._data.measure_dns()
+
+        link_txt = f'Link {link.speed_mbit}M {link.duplex}'.strip()
+        gw_txt = self._fmt_ms(gw.avg_ms) if gw.ok else '--'
+        self._display.show_message(
+            f'{link_txt}\n'
+            f'GW {gw_txt} WAN {"ok" if wan.ok else "--"}\n'
+            f'NTP {"ok" if ntp.synchronized else "--"} '
+            f'DNS {self._fmt_ms(dns.avg_ms)}',
+            duration=15,
+            hint=True,
+        )
+        self._trigger_refresh()
+
+    def _net_link_stats(self):
+        """Show cumulative counters and error counts of the interface."""
+        net = self._data.system.net
+        duplex = f' {net.link_duplex}' if net.link_duplex else ''
+        speed = f'{net.link_speed}M{duplex}' if net.link_speed else 'down'
+        self._display.show_message(
+            f'Link {speed}\n'
+            f'RX {_human_bytes(net.rx_total)}\n'
+            f'TX {_human_bytes(net.tx_total)}\n'
+            f'E {net.rx_errors}/{net.tx_errors} '
+            f'D {net.rx_drops}/{net.tx_drops}',
+            duration=10,
+        )
+
+    def _net_ntp_resync(self):
+        """Restart systemd-timesyncd and report whether the clock synced."""
+        with self._display.keep_awake():
+            self._display.show_message('NTP\nresync...', duration=30)
+            try:
+                subprocess.run(
+                    ['systemctl', 'restart', 'systemd-timesyncd'],
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError) as e:
+                log.error('NTP resync failed: %s', e)
+            time.sleep(3)
+            status = net_diag.ntp_status()
+
+        self._trigger_refresh(
+            'NTP synced' if status.synchronized else 'NTP not\nsynced',
+        )
+
+    def _net_iface_reset(self):
+        """Bounce the interface, which also drops the current SSH session."""
+        iface = config.NET_IFACE
+        log.warning('Interface reset on %s requested via menu', iface)
+
+        def set_link(state):
+            subprocess.run(
+                ['ip', 'link', 'set', iface, state],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=True,
+            )
+
+        with self._display.keep_awake():
+            self._display.show_message(f'Reset\n{iface}...', duration=30)
+            down_ok = up_ok = False
+            try:
+                set_link('down')
+                down_ok = True
+                time.sleep(2)
+            except (OSError, subprocess.SubprocessError) as e:
+                log.error('ip link set %s down failed: %s', iface, e)
+            finally:
+                # A timed-out command may have changed the link already.
+                try:
+                    set_link('up')
+                    up_ok = True
+                except (OSError, subprocess.SubprocessError) as e:
+                    log.error('Restoring link on %s failed: %s', iface, e)
+            if not down_ok or not up_ok:
+                self._display.show_message('Error!', duration=10)
+                return
+            time.sleep(4)
+        self._trigger_refresh('Link up')
 
     def _trigger_refresh(self, msg: str = ''):
         def _do():

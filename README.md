@@ -25,6 +25,7 @@ or from a browser, through a built-in web UI that mirrors the display.
   behind a login
 - Flags available Pi-hole updates and can install them
 - Screen lock and sleep timeout, both configurable
+- Screen rotation switchable from the menu (180°), no config edit needed
 
 ## Hardware
 
@@ -53,7 +54,8 @@ K4  (*)      →  P8 Pin 10   gpiochip1 line 4
 ```
 
 The display is mounted rotated by 180° (`DISPLAY_ROTATE = 2`), so K2 is
-up and K1 is down.
+up and K1 is down. For the other orientation, `Rotate screen` in the
+System menu flips it at runtime - no config edit, no restart.
 
 **-> Detailed wiring guide with perfboard adapter: [docs/WIRING_GUIDE.md](docs/WIRING_GUIDE.md)**
 
@@ -176,14 +178,17 @@ reachable from the [web UI](#web-ui).
   Action key (#): Pause / disable / gravity / flush cache menu
 - Unbound
   Description: Cache hit %, Q/s, total
-  Action key (#): Cache / restart menu
+  Action key (#): Cache / restart menu, plus a DNS latency test (the
+  menu already shows the last sample, refreshed every minute)
 - Network
-  Description: IP, gateway, hostname, uptime
-  Action key (#): -
+  Description: IP, gateway, hostname, uptime with the link speed in
+  parentheses (`Up: 3d 14:22 (100M)`)
+  Action key (#): Diagnostics menu — gateway/internet ping, full network
+  test, NTP sync, RX/TX rates and counters, link reset
 - System
   Description: CPU %, temp, RAM, disk (temp shows `--` without a sensor,
   the BBB kernel has none)
-  Action key (#): Reboot / shutdown / screen lock menu
+  Action key (#): Reboot / shutdown / screen lock / rotate menu
 - Status
   Description: Service health overview, plus `update` next to Pi-hole when
   a newer Core, Web or FTL release is out
@@ -206,9 +211,12 @@ K4 (*)  hold 5s → wake the display while the screen lock is on
 The display sleeps after `DISPLAY_TIMEOUT` without input. Any button
 wakes it, unless the screen lock is on: then only holding * for 5 seconds
 does. Long running actions such as a Pi-hole update hold it on until they
-finish, so the screen never blanks mid-update. The System menu (#) offers reboot, shutdown and the screen lock
-toggle, each with a yes/no confirmation. The lock setting is kept in
-`/var/lib/pihole-display/state.json`.
+finish, so the screen never blanks mid-update. The System menu (#) offers
+reboot, shutdown and the screen lock toggle, each with a yes/no
+confirmation, plus `Rotate screen`, which flips the panel by 180° for a
+board mounted the other way up. Lock and rotation are both kept in
+`/var/lib/pihole-display/state.json`, so they survive a restart without
+touching `config.py`.
 
 ### Pi-hole updates
 
@@ -239,6 +247,15 @@ long a key is held and classifies it with the same thresholds as the GPIO
 handler, so short press, long press and the 5-second hold to wake a locked
 screen all behave identically. Below 560 px the keys move under the display
 into a row.
+
+### Diagnostics
+
+Under the mirrored display the page shows the same network values the
+Network menu carries: link speed and duplex, gateway latency, internet
+reachability, clock synchronisation, RX/TX rate and the last DNS latency
+measurement. They come from `GET /api/net` and are refreshed every five
+seconds; the values themselves are collected by the regular refresh cycle,
+so the panel costs nothing extra on the board.
 
 ### First login
 
@@ -285,6 +302,17 @@ the `pihole` user and uses setuid `sudo` to get back to root. With either
 flag on, the update aborts after stopping FTL and leaves the network without
 DNS.
 
+### Headless operation
+
+The OLED is optional. When it does not answer on the I2C bus, the service
+logs `OLED initialization failed (...) - running headless` and keeps running:
+the web UI, the buttons and every action stay available, only the panel stays
+dark. The bus is probed again every `DISPLAY_RETRY_INTERVAL` seconds, so a
+display that is plugged back in comes to life on its own — no restart.
+
+Set `DISPLAY_REQUIRED = True` to make a missing display abort start-up again,
+for example while wiring a new board.
+
 ## Configuration
 
 Site settings live in `/etc/pihole-display/config.py` (mode `0600`, root
@@ -305,7 +333,10 @@ Example (all of it optional, defaults shown):
 ```python
 I2C_PORT         = 2           # /dev/i2c-2
 I2C_ADDRESS      = 0x3C        # or 0x3D
-DISPLAY_ROTATE   = 2           # 180°, display mounted upside down
+DISPLAY_ROTATE   = 2           # 180° at boot; the System menu flips it
+                               # at runtime and state.json then wins
+DISPLAY_REQUIRED = False       # True = exit when the OLED is missing
+DISPLAY_RETRY_INTERVAL = 30    # seconds between attempts to find it again
 PIHOLE_HOST      = 'localhost' # Pi-hole host
 PIHOLE_SCHEME    = 'http'      # 'https' when Pi-hole redirects HTTP to HTTPS
 PIHOLE_TLS_VERIFY = True       # CA file path, or False for self-signed
@@ -313,6 +344,12 @@ PIHOLE_PASSWORD  = ''          # Pi-hole v6; empty = log in with /etc/pihole/cli
 REFRESH_INTERVAL = 10          # seconds
 UPDATE_CHECK_INTERVAL = 3600   # seconds between Pi-hole update checks
 DISPLAY_TIMEOUT  = 60          # seconds until sleep (0 = never)
+NET_IFACE        = 'eth0'      # interface for link speed and counters
+NET_PING_WAN_HOST = '1.1.1.1'  # internet reachability check
+NET_WAN_INTERVAL = 60          # seconds between internet pings
+DNS_TEST_NAME    = 'pi.hole'   # name resolved by the latency test
+DNS_TEST_RUNS    = 5           # resolutions per measurement
+DNS_TEST_INTERVAL = 60         # seconds between background samples
 HOLD_MS          = 5000        # hold * this long to wake a locked display
 
 WEB_ENABLED      = True        # False disables the web UI entirely
@@ -331,7 +368,6 @@ PIHOLE_HOST       = 'pi.hole'              # matches the certificate's SAN
 PIHOLE_SCHEME     = 'https'
 PIHOLE_TLS_VERIFY = '/etc/pihole/tls_ca.crt'
 ```
-
 
 With `PIHOLE_PASSWORD` empty, the service logs in with Pi-hole's local CLI
 password file, so no password has to be stored in the settings file.
@@ -490,9 +526,17 @@ drives the real `DisplayManager` against a dummy device. Run it on the board
 
   ![Pi-hole menu (off)](docs/mockups/12_menu_pihole_off.png)
 
-- Unbound menu:
+- Unbound menu (with DNS latency):
 
   ![Unbound menu](docs/mockups/13_menu_unbound.png)
+
+- Network menu:
+
+  ![Network menu](docs/mockups/14f_menu_network.png)
+
+- Network menu (scrolled):
+
+  ![Network menu (scrolled)](docs/mockups/14g_menu_network_scrolled.png)
 
 - Status actions:
 
@@ -509,6 +553,10 @@ drives the real `DisplayManager` against a dummy device. Run it on the board
 - System menu:
 
   ![System menu](docs/mockups/14c_menu_system.png)
+
+- System menu (rotate):
+
+  ![System menu with rotate](docs/mockups/14h_menu_system_rotate.png)
 
 - Confirmation (reboot):
 
@@ -531,6 +579,10 @@ drives the real `DisplayManager` against a dummy device. Run it on the board
 - Flush:
 
   ![Flush](docs/mockups/18_message_flush.png)
+
+- Network test result:
+
+  ![Network test](docs/mockups/21_message_net_test.png)
 
 - Gravity update:
 
