@@ -74,6 +74,10 @@ The details live in the [wiki](https://github.com/Ajimaru/pihole-display/wiki):
 | [Screens](https://github.com/Ajimaru/pihole-display/wiki/Screens) | Every screen and menu as a rendered PNG |
 | [Development](https://github.com/Ajimaru/pihole-display/wiki/Development) | Project layout, release process, changelog |
 
+The wiki sources live in [`wiki/`](wiki) in this repository — a push to
+`main` that touches them publishes the pages through
+[`.github/workflows/wiki.yml`](.github/workflows/wiki.yml).
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
