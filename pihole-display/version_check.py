@@ -24,17 +24,17 @@ TIMEOUT = 6
 MAX_BODY = 64 * 1024
 
 
-def parse_version(text: Optional[str]) -> Optional[Tuple[int, ...]]:
-    """Turn 'v0.2.4' into (0, 2, 4); None when it is not a version."""
+def parse_version(
+    text: Optional[str],
+) -> Optional[Tuple[Tuple[int, ...], bool]]:
+    """Return a sort key with final releases after matching prereleases."""
     if not text:
         return None
-    numbers = []
-    for part in text.strip().lstrip('vV').split('.'):
-        match = re.match(r'\d+', part)
-        if not match:
-            break
-        numbers.append(int(match.group()))
-    return tuple(numbers) if numbers else None
+    match = re.match(r'(\d+(?:\.\d+)*)(-?)', text.strip().lstrip('vV'))
+    if not match:
+        return None
+    numbers, prerelease = match.groups()
+    return tuple(int(part) for part in numbers.split('.')), not prerelease
 
 
 class ReleaseChecker:  # pylint: disable=too-few-public-methods

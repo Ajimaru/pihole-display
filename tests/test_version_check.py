@@ -9,10 +9,11 @@ from version_check import ReleaseChecker, parse_version
 @pytest.mark.parametrize(
     ('text', 'expected'),
     [
-        ('0.2.4', (0, 2, 4)),
-        ('v0.2.4', (0, 2, 4)),
-        ('V1.10.0', (1, 10, 0)),
-        ('0.2.4-rc1', (0, 2, 4)),
+        ('0.2.4', ((0, 2, 4), True)),
+        ('v0.2.4', ((0, 2, 4), True)),
+        ('V1.10.0', ((1, 10, 0), True)),
+        ('0.2.5-rc1', ((0, 2, 5), False)),
+        ('0.2.5+build-1', ((0, 2, 5), True)),
         ('', None),
         (None, None),
         ('latest', None),
@@ -31,15 +32,20 @@ def test_state_without_an_answer_is_neutral():
     assert state['update_available'] is False
 
 
-def test_newer_release_is_reported(monkeypatch):
+@pytest.mark.parametrize(
+    ('current', 'latest'),
+    [('0.2.9', '0.2.10'), ('0.2.5-rc1', '0.2.5')],
+)
+def test_newer_release_is_reported(monkeypatch, current, latest):
     checker = ReleaseChecker(interval=0)
-    monkeypatch.setattr(checker, '_fetch_tag', lambda: 'v99.0.0')
+    monkeypatch.setattr(version_check, '__version__', current)
+    monkeypatch.setattr(checker, '_fetch_tag', lambda: f'v{latest}')
 
     checker._check_once()  # pylint: disable=protected-access
     state = checker.state()
 
-    assert state['latest'] == '99.0.0'
-    assert state['url'].endswith('/v99.0.0')
+    assert state['latest'] == latest
+    assert state['url'].endswith(f'/v{latest}')
     assert state['update_available'] is True
 
 

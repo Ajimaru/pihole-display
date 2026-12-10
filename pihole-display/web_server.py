@@ -647,7 +647,6 @@ class WebServer:  # pylint: disable=R0902
             )
             scheme = 'https'
 
-        self.release.start()
         self._display.set_frame_sink(self.frames.put)
         self._thread = threading.Thread(
             target=self._httpd.serve_forever,
@@ -676,6 +675,8 @@ class WebServer:  # pylint: disable=R0902
                 config.WEB_HOST, config.WEB_HTTP_REDIRECT_PORT,
                 config.WEB_HOST, config.WEB_PORT,
             )
+
+        self.release.start()
 
     def stop(self):
         """Stop serving and detach from the display."""
