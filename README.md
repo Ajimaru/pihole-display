@@ -38,25 +38,6 @@ or from a browser, through a built-in web UI that mirrors the display.
 - Component: Interface
   Details: I2C2 (P9_19 SCL, P9_20 SDA) + 4x GPIO (P8_7-P8_10)
 
-### Wiring
-
-```text
-Display Pin  →  BBB Pin     Function
-───────────────────────────────────────
-GND          →  P9 Pin 2    Ground
-VCC          →  P9 Pin 4    3.3V
-SCL          →  P9 Pin 19   I2C2 SCL
-SDA          →  P9 Pin 20   I2C2 SDA
-K1  (v)      →  P8 Pin 7    gpiochip1 line 2
-K2  (^)      →  P8 Pin 8    gpiochip1 line 3
-K3  (#)      →  P8 Pin 9    gpiochip1 line 5
-K4  (*)      →  P8 Pin 10   gpiochip1 line 4
-```
-
-The display is mounted rotated by 180° (`DISPLAY_ROTATE = 2`), so K2 is
-up and K1 is down. For the other orientation, `Rotate screen` in the
-System menu flips it at runtime - no config edit, no restart.
-
 **-> Detailed wiring guide with perfboard adapter: [docs/WIRING_GUIDE.md](docs/WIRING_GUIDE.md)**
 
 ## Documentation
@@ -73,10 +54,6 @@ The details live in the [wiki](https://github.com/Ajimaru/pihole-display/wiki):
 | [Troubleshooting](https://github.com/Ajimaru/pihole-display/wiki/Troubleshooting) | Display, buttons, network and service problems |
 | [Screens](https://github.com/Ajimaru/pihole-display/wiki/Screens) | Every screen and menu as a rendered PNG |
 | [Development](https://github.com/Ajimaru/pihole-display/wiki/Development) | Project layout, release process, changelog |
-
-The wiki sources live in [`wiki/`](wiki) in this repository — a push to
-`main` that touches them publishes the pages through
-[`.github/workflows/wiki.yml`](.github/workflows/wiki.yml).
 
 ## License
 
