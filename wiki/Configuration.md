@@ -84,6 +84,18 @@ The certificate is not validated against a CA — browsers warn on the
 self-signed Pi-hole certificate. Accessing the UI as `https://pi.hole:8443`
 matches its `CN` and avoids that warning on machines using Pi-hole for DNS.
 
+## Release check
+
+The web UI footer names the newest release next to the running version. To
+get there, the service asks the GitHub API once a day:
+
+```python
+SELF_UPDATE_CHECK_INTERVAL = 86400   # seconds; 0 disables the request
+```
+
+The answer is kept in memory only, nothing is written to disk, and the
+request carries nothing but a `User-Agent` with the version string.
+
 ## Runtime state
 
 Two settings are not configuration but user choices, and live in

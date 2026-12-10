@@ -6,9 +6,9 @@
 # All buttons: active-low (4.7K pull-up on board)
 # ============================================================
 
+import logging
 import threading
 import time
-import logging
 from enum import Enum, auto
 from typing import Callable, Optional
 

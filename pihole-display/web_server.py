@@ -29,6 +29,7 @@ import config
 import web_ui
 from button_handler import ButtonEvent
 from version import __version__
+from version_check import ReleaseChecker
 
 log = logging.getLogger(__name__)
 
@@ -338,7 +339,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         if not self._authed():
-            if path in ('/frame.png', '/api/net'):
+            if path in ('/frame.png', '/api/net', '/api/version'):
                 self._send(HTTPStatus.UNAUTHORIZED, b'', 'text/plain')
             else:
                 self._redirect('/login')
@@ -358,6 +359,10 @@ class _Handler(BaseHTTPRequestHandler):
 
         if path == '/api/net':
             self._json(HTTPStatus.OK, self._app.net_payload())
+            return
+
+        if path == '/api/version':
+            self._json(HTTPStatus.OK, self._app.release.state())
             return
 
         if path == '/':
@@ -594,6 +599,7 @@ class WebServer:  # pylint: disable=R0902
         self.frames_height = display.H
         self.frames = FrameBuffer(display.W, display.H)
         self.presses = PressTracker(on_button)
+        self.release = ReleaseChecker()
         self._display = display
         self._httpd = None
         self._thread = None
@@ -641,6 +647,7 @@ class WebServer:  # pylint: disable=R0902
             )
             scheme = 'https'
 
+        self.release.start()
         self._display.set_frame_sink(self.frames.put)
         self._thread = threading.Thread(
             target=self._httpd.serve_forever,
@@ -672,6 +679,7 @@ class WebServer:  # pylint: disable=R0902
 
     def stop(self):
         """Stop serving and detach from the display."""
+        self.release.stop()
         self._display.set_frame_sink(None)
         self.presses.cancel_all()
         if self._redirect_httpd:

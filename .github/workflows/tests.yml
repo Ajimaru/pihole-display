@@ -1,0 +1,46 @@
+name: Tests
+
+# The unit tests cover the parts that run without hardware: parsers,
+# password rules, the config overlay and the menu helpers.
+#
+# The matrix is the compatibility promise from the README (Python 3.10 and
+# newer): every advertised version compiles the modules and runs the tests,
+# so a dependency or syntax change cannot quietly drop the floor.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    name: pytest ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.11', '3.12', '3.13']
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install dependencies
+        run: |
+          pip install -r pihole-display/requirements.txt
+          pip install -r requirements-dev.txt
+
+      - name: Compile every module
+        run: python -m compileall -q pihole-display docs/generate_mockups.py
+
+      - name: Run the tests
+        run: pytest -q

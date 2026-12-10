@@ -72,6 +72,11 @@ PAUSE_OPTIONS = [
     ('1 Hour', 60 * 60),
 ]
 
+# --- Web UI release check ---
+# Asks the GitHub API once a day whether a newer release exists and shows
+# the answer in the web UI footer. 0 disables the request entirely.
+SELF_UPDATE_CHECK_INTERVAL = 86400
+
 # --- Webserver (OLED mirror + clickable buttons) ---
 WEB_ENABLED = True          # False disables the web UI entirely
 WEB_HOST = '0.0.0.0'        # '127.0.0.1' = local only (SSH tunnel)

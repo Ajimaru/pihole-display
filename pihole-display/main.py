@@ -16,16 +16,16 @@ import json
 import logging
 import os
 import signal
+import subprocess
 import threading
 import time
-import subprocess
 from functools import partial
 
 import config
 import net_diag
+from button_handler import ButtonEvent, ButtonHandler
 from data import DataCache
 from display_manager import DisplayManager, Screen, UIMode, normalize_rotation
-from button_handler import ButtonHandler, ButtonEvent
 from version import __version__
 
 # ── Logging ──────────────────────────────────────────────────
@@ -92,8 +92,8 @@ class App:  # pylint: disable=too-few-public-methods
             return None
         try:
             # Imported here so a disabled web UI costs nothing at all.
-            from web_auth import AuthManager      # pylint: disable=C0415
-            from web_server import WebServer      # pylint: disable=C0415
+            from web_auth import AuthManager  # pylint: disable=C0415
+            from web_server import WebServer  # pylint: disable=C0415
 
             auth = AuthManager(config.WEB_AUTH_FILE)
             if auth.is_default_password():

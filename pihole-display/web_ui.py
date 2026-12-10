@@ -198,6 +198,9 @@ _PAGE_CSS = """
   font-family: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
   font-size: 12px;
 }
+.update { color: var(--muted); }
+.update a { color: var(--pixel); text-decoration: none; }
+.update a:hover { text-decoration: underline; }
 .foot button {
   background: none; border: 0; color: var(--muted);
   font: inherit; cursor: pointer; padding: 0;
@@ -389,8 +392,40 @@ _PAGE_JS = """
       .finally(function () { setTimeout(pollNet, 5000); });
   }
 
+  // ---- release check ------------------------------------------------
+  // The server asks GitHub once a day and caches the answer; this only
+  // reads it. Unknown (offline, rate limit) stays silent instead of
+  // claiming "up to date".
+
+  function pollVersion() {
+    fetch('api/version', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d) return;
+        var box = document.getElementById('update');
+        if (!box) return;
+        if (d.update_available && d.url) {
+          var link = document.createElement('a');
+          link.href = d.url;
+          link.rel = 'noopener noreferrer';
+          link.textContent = 'v' + d.latest + ' available';
+          box.textContent = '';
+          box.appendChild(link);
+          box.hidden = false;
+        } else if (d.latest) {
+          box.textContent = 'up to date';
+          box.hidden = false;
+        } else {
+          box.hidden = true;
+        }
+      })
+      .catch(function () { /* keep the last answer */ })
+      .finally(function () { setTimeout(pollVersion, 300000); });
+  }
+
   poll();
   pollNet();
+  pollVersion();
 })();
 """
 
@@ -425,6 +460,7 @@ _PAGE_HTML = """<!doctype html>
 </div>
 <div class="foot">
   <span class="muted">pihole-display v%(version)s</span>
+  <span class="update" id="update" hidden></span>
   <button type="button" id="logout">[*] Log out</button>
 </div>
 <script>%(page_js)s</script>

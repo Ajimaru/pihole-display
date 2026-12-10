@@ -18,8 +18,8 @@ import time
 from dataclasses import replace
 from types import SimpleNamespace
 
-from PIL import Image
 from luma.core.device import dummy
+from PIL import Image
 
 DOCS_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(DOCS_DIR, '..', 'pihole-display'))
@@ -27,7 +27,10 @@ sys.path.insert(0, os.path.join(DOCS_DIR, '..', 'pihole-display'))
 # pylint: disable=wrong-import-position
 import display_manager as dm  # noqa: E402
 from data import (  # noqa: E402
-    NetStats, PiholeStats, SystemStats, UnboundStats,
+    NetStats,
+    PiholeStats,
+    SystemStats,
+    UnboundStats,
 )
 
 SCALE = 4  # 4x enlarged for better readability

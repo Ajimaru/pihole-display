@@ -5,17 +5,17 @@
 # SSD1315 / SSD1306 compatible, 128x64 pixels
 # ============================================================
 
-import time
 import logging
 import threading
+import time
 from contextlib import contextmanager
 from enum import Enum, auto
 from typing import Callable, List, Optional, Tuple, Union
 
 from luma.core.device import device, dummy
 from luma.core.interface.serial import i2c
-from luma.oled.device import ssd1306
 from luma.core.render import canvas
+from luma.oled.device import ssd1306
 from PIL import Image, ImageFont
 
 import config

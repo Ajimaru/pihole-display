@@ -36,6 +36,17 @@ Unreachable values turn warm-coloured instead of silently showing the last
 good number: no link, no gateway answer, no internet, or an unsynchronised
 clock are visible at a glance.
 
+## Version and updates
+
+The footer shows the running version and, right next to it, whether a newer
+release exists — `up to date` or a link such as `v0.2.5 available` that opens
+the release page. The check runs once a day in a background thread and asks
+the GitHub API for the latest release; `SELF_UPDATE_CHECK_INTERVAL = 0` in
+the [configuration](Configuration#release-check) turns it off completely.
+
+If the lookup fails (offline, GitHub rate limit), the footer stays quiet
+instead of claiming the version is current.
+
 ## First login
 
 ```text
