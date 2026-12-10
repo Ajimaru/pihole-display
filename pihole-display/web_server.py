@@ -338,7 +338,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         if not self._authed():
-            if path == '/frame.png':
+            if path in ('/frame.png', '/api/net'):
                 self._send(HTTPStatus.UNAUTHORIZED, b'', 'text/plain')
             else:
                 self._redirect('/login')
@@ -354,6 +354,10 @@ class _Handler(BaseHTTPRequestHandler):
 
         if path == '/frame.png':
             self._serve_frame()
+            return
+
+        if path == '/api/net':
+            self._json(HTTPStatus.OK, self._app.net_payload())
             return
 
         if path == '/':
@@ -582,8 +586,10 @@ class WebServer:  # pylint: disable=R0902
 
     def __init__(
         self, display, on_button: Callable[[ButtonEvent], None], auth,
+        data=None,
     ):
         self.auth = auth
+        self.data = data
         self.frames_width = display.W
         self.frames_height = display.H
         self.frames = FrameBuffer(display.W, display.H)
@@ -593,6 +599,30 @@ class WebServer:  # pylint: disable=R0902
         self._thread = None
         self._redirect_httpd = None
         self._redirect_thread = None
+
+    def net_payload(self) -> dict:
+        """Current network diagnostics as JSON-friendly values."""
+        net = getattr(getattr(self.data, 'system', None), 'net', None)
+        if net is None:
+            return {}
+        return {
+            'carrier': net.carrier,
+            'link_speed': net.link_speed,
+            'link_duplex': net.link_duplex,
+            'gw_ok': net.gw_ok,
+            'gw_ms': net.gw_ms,
+            'wan_ok': net.wan_ok,
+            'wan_ms': net.wan_ms,
+            'ntp_synced': net.ntp_synced,
+            'ntp_age_s': net.ntp_age_s,
+            'rx_kbs': round(net.rx_kbs, 1),
+            'tx_kbs': round(net.tx_kbs, 1),
+            'rx_errors': net.rx_errors,
+            'tx_errors': net.tx_errors,
+            'rx_drops': net.rx_drops,
+            'tx_drops': net.tx_drops,
+            'dns_ms': net.dns_ms,
+        }
 
     def start(self):
         """Bind the socket and start serving. Raises if the port is taken."""

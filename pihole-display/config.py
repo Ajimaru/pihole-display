@@ -11,7 +11,13 @@ import runpy
 # --- I2C Display ---
 I2C_PORT = 2      # /dev/i2c-2 (P9_19=SCL, P9_20=SDA)
 I2C_ADDRESS = 0x3C   # SSD1306/SSD1315 default (0x3D if solder bridge is set)
-DISPLAY_ROTATE = 2   # 0=0°, 1=90°, 2=180°, 3=270°
+DISPLAY_ROTATE = 2   # 0=0°, 2=180°; the System menu can flip
+                     # it at runtime, state.json then wins
+# A missing panel must not take the web UI down with it. Unless this is set,
+# the app keeps running without a display and picks one up as soon as it
+# answers on the bus again.
+DISPLAY_REQUIRED = False     # True = exit when the OLED is missing
+DISPLAY_RETRY_INTERVAL = 30  # Seconds between attempts to find a missing OLED
 
 # --- GPIO buttons (all on gpiochip1, confirmed via /sys/kernel/debug/gpio) ---
 # Button pressed = LOW (4.7K pull-up on board)
@@ -37,6 +43,15 @@ PIHOLE_CLI_PW = '/etc/pihole/cli_pw'
 # Pi-hole writes the installed component versions here; read directly so
 # an update can be verified while FTL is restarting and the API is down.
 PIHOLE_VERSIONS = '/etc/pihole/versions'
+
+# --- Network diagnostics ---
+NET_IFACE = 'eth0'              # Interface shown on the Network screen
+NET_PING_WAN_HOST = '1.1.1.1'   # Reachability check towards the internet
+NET_PING_INTERVAL = 10          # Seconds between gateway pings
+NET_WAN_INTERVAL = 60           # Seconds between internet pings (costlier)
+DNS_TEST_NAME = 'pi.hole'       # Name resolved by the DNS latency test
+DNS_TEST_RUNS = 5               # Resolutions per latency measurement
+DNS_TEST_INTERVAL = 60          # Seconds between background samples
 
 # --- Timing ---
 REFRESH_INTERVAL = 10    # Seconds between data refreshes

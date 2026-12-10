@@ -26,7 +26,9 @@ sys.path.insert(0, os.path.join(DOCS_DIR, '..', 'pihole-display'))
 
 # pylint: disable=wrong-import-position
 import display_manager as dm  # noqa: E402
-from data import PiholeStats, SystemStats, UnboundStats  # noqa: E402
+from data import (  # noqa: E402
+    NetStats, PiholeStats, SystemStats, UnboundStats,
+)
 
 SCALE = 4  # 4x enlarged for better readability
 OUT_DIR = os.path.join(DOCS_DIR, 'mockups')
@@ -53,6 +55,12 @@ SYSTEM = SystemStats(
     ram_used_mb=234, ram_total_mb=512, disk_used_gb=3.1,
     disk_total_gb=16.0, uptime_str='3d 14:22',
     pihole_ok=True, unbound_ok=True, dns_ok=True,
+    net=NetStats(
+        carrier=True, link_speed=100, link_duplex='full',
+        gw_ok=True, gw_ms=0.9, wan_ok=True, wan_ms=12.4,
+        ntp_synced=True, ntp_enabled=True, ntp_age_s=30,
+        rx_kbs=12.0, tx_kbs=8.0, dns_ms=3.2,
+    ),
 )
 
 PIHOLE_MENU = [
@@ -60,13 +68,27 @@ PIHOLE_MENU = [
     'Disable', 'Gravity update', 'Clear DNS cache',
 ]
 PIHOLE_OFF_MENU = ['Enable', 'Gravity update', 'Clear DNS cache']
-UNBOUND_MENU = ['Clear cache', 'Restart']
+UNBOUND_MENU = ['Clear cache', 'Restart', ('DNS latency', '3.2ms')]
 STATUS_MENU = [
     'Restart Pi-hole', 'Restart Unbound', 'Restart all', 'Refresh data',
 ]
 
 # Shown instead when Pi-hole reports a newer release
 STATUS_MENU_UPDATE = ['Update Pi-hole'] + STATUS_MENU
+
+SYSTEM_MENU = [
+    'Reboot', 'Shutdown', 'Screen lock: off', ('Rotate screen', '180\u00b0'),
+]
+
+# Label and live value, the way _menu_network() builds them
+NETWORK_MENU = [
+    ('Ping GW', '0.9ms'),
+    ('Ping WAN', '12ms'),
+    ('Net test', ''),
+    ('NTP', '30s'),
+    ('RX/TX', '12/8k'),
+    ('Link reset', ''),
+]
 
 
 def new_display(pihole=PIHOLE, unbound=UNBOUND, system=SYSTEM):
@@ -93,18 +115,24 @@ def screen(name: str, which, **data):
 
 
 def menu(name: str, labels, selected: int = 0, title: str = 'Action:'):
-    """Render an action menu with the given entry selected."""
+    """Render an action menu; entries may carry a (label, value) pair."""
     disp = new_display()
-    disp.show_menu([(label, None) for label in labels], title=title)
+    items = []
+    for entry in labels:
+        if isinstance(entry, tuple):
+            items.append((entry[0], None, entry[1]))
+        else:
+            items.append((entry, None, ''))
+    disp.show_menu(items, title=title)
     for _ in range(selected):
         disp.menu_down()
     save(disp, name)
 
 
-def message(text: str, name: str):
+def message(text: str, name: str, hint: bool = False):
     """Render a centered multiline message screen."""
     disp = new_display()
-    disp.show_message(text, duration=60)
+    disp.show_message(text, duration=60, hint=hint)
     save(disp, name)
 
 
@@ -164,7 +192,11 @@ if __name__ == '__main__':
     menu('14_menu_status_actions.png', STATUS_MENU)
     menu('14b_menu_status_scrolled.png', STATUS_MENU, selected=3)
     menu('14e_menu_status_update.png', STATUS_MENU_UPDATE)
-    menu('14c_menu_system.png', ['Reboot', 'Shutdown', 'Screen lock: off'])
+    menu('14f_menu_network.png', NETWORK_MENU, title='Network:')
+    menu('14g_menu_network_scrolled.png', NETWORK_MENU, selected=3,
+         title='Network:')
+    menu('14c_menu_system.png', SYSTEM_MENU)
+    menu('14h_menu_system_rotate.png', SYSTEM_MENU, selected=3)
     menu('14d_confirm_reboot.png', ['No', 'Yes'], title='Reboot?')
 
     print('--- Messages ---')
@@ -172,6 +204,10 @@ if __name__ == '__main__':
     message('Pi-hole ACTIVE', '16_message_active.png')
     message('Pi-hole OFF', '17_message_off.png')
     message('Cache cleared', '18_message_flush.png')
+    message(
+        'Link 100M full\nGW 0.9ms WAN ok\nNTP ok DNS 3.2ms',
+        '21_message_net_test.png', hint=True,
+    )
     message(
         'Gravity\nupdate...\n(takes time!)',
         '19_message_gravity_update.png',

@@ -121,6 +121,18 @@ sudo journalctl -u pihole-display -n 20
 - **I2C display is not detected**
   - Cause: SCL/SDA swapped or not connected
   - Fix: Verify pin mapping and continuity
+  - Note: the service does not exit any more when the panel is missing — it
+    logs `running headless` and retries the bus every
+    `DISPLAY_RETRY_INTERVAL` seconds, so the display comes alive by itself
+    once it answers on `0x3C`/`0x3D`. Set `DISPLAY_REQUIRED = True` to get the
+    old fail-fast behaviour while wiring
+- **Network screen shows no link speed, `Net test` reports the link down**
+  - Cause: no carrier - cable unplugged, switch port off, or the PHY did
+    not come up after a power cycle (`/sys/class/net/eth0/speed` returns an
+    error while the link is down)
+  - Fix: check cable and port LEDs; the Network menu (`#`) runs gateway and
+    internet pings, an NTP check and a DNS latency test, and `Link reset`
+    bounces the interface without pulling the power
 - **Buttons do not respond**
   - Cause: GPIO pin not connected or wrong pin used
   - Fix: Verify wiring against the diagram
@@ -175,6 +187,10 @@ Suggested routing strategy inside KiCad:
 The `^`/`v` labels are the ones printed on the display module. Because the
 display is mounted rotated by 180°, the software uses K2 as up and K1 as down
 (`BTN_UP`/`BTN_DOWN` in `config.py`).
+
+Mounting the panel the other way up needs no soldering or config edit:
+`Rotate screen` in the System menu flips the output by 180° and keeps the
+choice in `/var/lib/pihole-display/state.json`.
 
 > **Note on GPIO numbering:** The P8/P9 header table above uses the AM335x TRM
 > silicon names (e.g. `gpio2[2]` for P8_7). This does **not** match the Linux

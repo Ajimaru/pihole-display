@@ -9,7 +9,7 @@ import time
 import logging
 import socket
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import requests
@@ -17,6 +17,7 @@ import urllib3
 import psutil
 
 import config
+import net_diag
 
 log = logging.getLogger(__name__)
 
@@ -400,6 +401,31 @@ class UnboundData:
 # ── System ───────────────────────────────────────────────────
 
 @dataclass
+class NetStats:  # pylint: disable=too-many-instance-attributes
+    """Network diagnostics for the Network menu and the web UI."""
+
+    carrier: bool = False
+    link_speed: int = 0             # Mbit/s, 0 while the link is down
+    link_duplex: str = ''
+    gw_ms: Optional[float] = None
+    gw_ok: bool = False
+    wan_ms: Optional[float] = None
+    wan_ok: bool = False
+    ntp_synced: bool = False
+    ntp_enabled: bool = False
+    ntp_age_s: Optional[float] = None   # seconds since the last NTP reply
+    rx_kbs: float = 0.0
+    tx_kbs: float = 0.0
+    rx_total: int = 0
+    tx_total: int = 0
+    rx_errors: int = 0
+    tx_errors: int = 0
+    rx_drops: int = 0
+    tx_drops: int = 0
+    dns_ms: Optional[float] = None  # set by the DNS latency test only
+
+
+@dataclass
 class SystemStats:  # pylint: disable=too-many-instance-attributes
     """Container for host, resource, service, and DNS health data."""
 
@@ -416,10 +442,19 @@ class SystemStats:  # pylint: disable=too-many-instance-attributes
     pihole_ok: bool = False
     unbound_ok: bool = False
     dns_ok: bool = False
+    net: NetStats = field(default_factory=NetStats)
 
 
-class SystemData:  # pylint: disable=too-few-public-methods
+class SystemData:
     """Collect system-level telemetry and service health checks."""
+
+    def __init__(self):
+        self._prev_counters: Optional[net_diag.NetCounters] = None
+        self._prev_at = 0.0
+        self._wan_at = 0.0
+        self._wan = net_diag.PingResult()
+        self._dns_at = 0.0
+        self._dns_ms: Optional[float] = None
 
     def fetch(self) -> SystemStats:
         """Fetch a full snapshot of host and service status."""
@@ -445,7 +480,79 @@ class SystemData:  # pylint: disable=too-few-public-methods
         s.pihole_ok = self._service_running('pihole-FTL')
         s.unbound_ok = self._service_running('unbound')
         s.dns_ok = self._check_dns()
+        s.net = self._net_stats(s.gateway)
         return s
+
+    def _net_stats(self, gateway: str) -> NetStats:
+        """Collect the cheap network values for one refresh cycle.
+
+        The gateway ping and the interface counters are read every cycle;
+        the internet ping only every NET_WAN_INTERVAL seconds, and the DNS
+        latency is not measured here at all - it blocks far too long to sit
+        in a render loop.
+        """
+        net = NetStats()
+        link = net_diag.link_info()
+        net.carrier = link.carrier
+        net.link_speed = link.speed_mbit
+        net.link_duplex = link.duplex
+
+        counters = net_diag.net_counters()
+        now = time.monotonic()
+        if self._prev_counters is not None and now > self._prev_at:
+            elapsed = now - self._prev_at
+            net.rx_kbs = max(
+                0.0,
+                (counters.rx_bytes - self._prev_counters.rx_bytes)
+                / elapsed / 1024,
+            )
+            net.tx_kbs = max(
+                0.0,
+                (counters.tx_bytes - self._prev_counters.tx_bytes)
+                / elapsed / 1024,
+            )
+        self._prev_counters = counters
+        self._prev_at = now
+        net.rx_total = counters.rx_bytes
+        net.tx_total = counters.tx_bytes
+        net.rx_errors = counters.rx_errors
+        net.tx_errors = counters.tx_errors
+        net.rx_drops = counters.rx_drops
+        net.tx_drops = counters.tx_drops
+
+        gw = net_diag.ping(gateway, count=1, timeout=1)
+        net.gw_ok = gw.ok
+        net.gw_ms = gw.avg_ms
+
+        if now >= self._wan_at + config.NET_WAN_INTERVAL:
+            self._wan_at = now
+            self._wan = net_diag.ping(
+                config.NET_PING_WAN_HOST, count=1, timeout=2,
+            )
+        net.wan_ok = self._wan.ok
+        net.wan_ms = self._wan.avg_ms
+
+        ntp = net_diag.ntp_status()
+        net.ntp_synced = ntp.synchronized
+        net.ntp_enabled = ntp.enabled
+        net.ntp_age_s = ntp.age_s
+
+        # One resolution per interval keeps the menu value meaningful
+        # without the cost of the five-run test the action performs.
+        if now >= self._dns_at + config.DNS_TEST_INTERVAL:
+            self._dns_at = now
+            sample = net_diag.dns_latency(config.DNS_TEST_NAME, 1)
+            self._dns_ms = sample.avg_ms if sample.ok else None
+        net.dns_ms = self._dns_ms
+        return net
+
+    def measure_dns(self) -> net_diag.DnsLatency:
+        """Run the DNS latency test and keep the average for the menu."""
+        result = net_diag.dns_latency(
+            config.DNS_TEST_NAME, config.DNS_TEST_RUNS,
+        )
+        self._dns_ms = result.avg_ms if result.ok else None
+        return result
 
     def _get_ip(self) -> str:
         try:
@@ -584,3 +691,9 @@ class DataCache:
     def unbound_flush(self) -> bool:
         """Flush Unbound resolver cache."""
         return self._unbound_api.flush_cache()
+
+    def measure_dns(self) -> net_diag.DnsLatency:
+        """Measure DNS latency and store it in the current snapshot."""
+        result = self._system_api.measure_dns()
+        self.system.net.dns_ms = result.avg_ms if result.ok else None
+        return result

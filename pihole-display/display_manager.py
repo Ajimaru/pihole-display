@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from enum import Enum, auto
 from typing import Callable, List, Optional, Tuple
 
+from luma.core.device import dummy
 from luma.core.interface.serial import i2c
 from luma.oled.device import ssd1306
 from luma.core.render import canvas
@@ -113,40 +114,118 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
     W = 128
     H = 64
 
-    def __init__(self, data: DataCache):
-        """Initialize display device, UI state, and message/menu buffers."""
+    def __init__(self, data: DataCache, rotate: Optional[int] = None):
+        """Initialize display device, UI state, and message/menu buffers.
+
+        `rotate` overrides DISPLAY_ROTATE, so the orientation chosen in the
+        System menu survives a restart without rewriting the config file.
+        """
         self._data = data
+        self._rotate = (
+            config.DISPLAY_ROTATE if rotate is None else rotate % 4
+        )
+        log.info('Display rotation: %d degrees', self._rotate * 90)
+        self._headless = False
+        self._retry_at = 0.0
         self._device = self._init_device()
         self._mode = UIMode.NORMAL
         self._screen_idx = 0
-        self._menu_items: List[Tuple[str, Callable[[], None]]] = []
+        self._menu_items: List[Tuple[str, Optional[Callable], str]] = []
         self._menu_sel = 0
         self._menu_title = ''
         self._msg_text = ''
+        self._msg_hint = False
         self._msg_until = 0.0
         self._last_input = time.monotonic()
         self._frame_sink: Optional[Callable] = None
         self._keep_awake = False
 
     def _init_device(self):
-        """Initialize the OLED device using configured I2C settings."""
+        """Initialize the OLED, or a headless stand-in when it is missing.
+
+        A missing panel used to abort start-up - which took the web UI down
+        too, exactly when a remote view is wanted most. Unless
+        DISPLAY_REQUIRED is set, the app keeps running against an in-memory
+        device, so buttons, rendering and the web mirror all keep working.
+        """
         try:
-            serial = i2c(port=config.I2C_PORT, address=config.I2C_ADDRESS)
-            device = ssd1306(
-                serial,
-                width=self.W,
-                height=self.H,
-                rotate=config.DISPLAY_ROTATE,
+            return self._create_device()
+        except Exception as e:  # pylint: disable=broad-except
+            if config.DISPLAY_REQUIRED:
+                log.error('OLED initialization failed: %s', e)
+                raise
+            log.warning(
+                'OLED initialization failed (%s) - running headless, '
+                'retrying every %ds',
+                e, config.DISPLAY_RETRY_INTERVAL,
             )
-            log.info(
-                'OLED initialized on I2C%d @ 0x%02X',
-                config.I2C_PORT,
-                config.I2C_ADDRESS,
-            )
-            return device
-        except Exception as e:
-            log.error('OLED initialization failed: %s', e)
-            raise
+        self._headless = True
+        self._retry_at = 0.0
+        return dummy(
+            width=self.W,
+            height=self.H,
+            rotate=self._rotate,
+            mode='1',
+        )
+
+    def _create_device(self):
+        """Open the real OLED. Raises when the panel does not answer."""
+        serial = i2c(port=config.I2C_PORT, address=config.I2C_ADDRESS)
+        device = ssd1306(
+            serial,
+            width=self.W,
+            height=self.H,
+            rotate=self._rotate,
+        )
+        log.info(
+            'OLED initialized on I2C%d @ 0x%02X',
+            config.I2C_PORT,
+            config.I2C_ADDRESS,
+        )
+        return device
+
+    def _retry_device(self):
+        """Swap the headless device for a real OLED once it answers again.
+
+        Called from the render loop, so it never runs concurrently with a
+        frame being drawn. Failures stay silent: the bus is simply probed
+        again after DISPLAY_RETRY_INTERVAL seconds.
+        """
+        now = time.monotonic()
+        if now < self._retry_at:
+            return
+        self._retry_at = now + config.DISPLAY_RETRY_INTERVAL
+        try:
+            device = self._create_device()
+        except Exception:  # pylint: disable=broad-except
+            return
+        old, self._device = self._device, device
+        self._headless = False
+        log.info('OLED attached after a headless start - display is live')
+        if self._mode == UIMode.SLEEP:
+            device.hide()
+        try:
+            old.cleanup()
+        except (AttributeError, OSError):
+            pass
+
+    def set_rotation(self, value: int):
+        """Rotate the rendered output, in 90 degree steps.
+
+        luma applies the rotation when it copies the finished frame to the
+        panel, so flipping the attribute is enough - no I2C re-init.
+        """
+        value %= 4
+        if value == self._rotate or value % 2 != 0:
+            return
+        self._rotate = value
+        self._device.rotate = value
+        log.info('Display rotation set to %d degrees', value * 90)
+
+    @property
+    def rotation(self) -> int:
+        """Current rotation in 90 degree steps (0 or 2 in practice)."""
+        return self._rotate
 
     # ── Public API ───────────────────────────────────────────
 
@@ -239,15 +318,27 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
 
     def show_menu(
         self,
-        items: List[Tuple[str, Callable[[], None]]],
+        items: List[Tuple],
         title: str = 'Action:',
     ):
-        """Open the action menu with the provided label/action entries."""
-        self._menu_items = items
+        """Open the action menu with the provided entries.
+
+        An entry is ``(label, action)`` or ``(label, action, value)``. The
+        optional value is drawn right-aligned in the small font, which is
+        what turns a plain action list into a status menu.
+        """
+        self._menu_items = [self._menu_entry(item) for item in items]
         self._menu_sel = 0
         self._menu_title = title
         self._mode = UIMode.MENU
         self._wake()
+
+    @staticmethod
+    def _menu_entry(item: Tuple) -> Tuple[str, Optional[Callable], str]:
+        """Normalise a menu entry to (label, action, value)."""
+        if len(item) >= 3:
+            return item[0], item[1], item[2]
+        return item[0], item[1], ''
 
     def menu_up(self):
         """Move menu selection one item up with wrap-around."""
@@ -260,12 +351,18 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
             self._menu_sel = (self._menu_sel + 1) % len(self._menu_items)
 
     def menu_confirm(self) -> Optional[Callable[[], None]]:
-        """Confirm current menu item and return its action callback."""
-        if self._menu_items:
-            _, action = self._menu_items[self._menu_sel]
-            self._mode = UIMode.NORMAL
-            return action
-        return None
+        """Confirm current menu item and return its action callback.
+
+        Entries without an action are pure status lines: confirming them
+        leaves the menu open instead of closing it on nothing.
+        """
+        if not self._menu_items:
+            return None
+        _, action, _ = self._menu_items[self._menu_sel]
+        if action is None:
+            return None
+        self._mode = UIMode.NORMAL
+        return action
 
     def menu_cancel(self):
         """Close menu and return to normal screen mode."""
@@ -286,9 +383,16 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
             self._publish_frame(draw)
         self._wake()
 
-    def show_message(self, text: str, duration: float = 2.0):
-        """Show a temporary centered message for the given duration."""
+    def show_message(
+        self, text: str, duration: float = 2.0, hint: bool = False,
+    ):
+        """Show a temporary centered message for the given duration.
+
+        `hint` adds a footer naming the key that dismisses the message,
+        which matters for results the user is meant to read and close.
+        """
         self._msg_text = text
+        self._msg_hint = hint
         self._msg_until = time.monotonic() + duration
         self._mode = UIMode.MESSAGE
         self._wake()
@@ -303,6 +407,8 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
 
     def update(self):
         """Main render loop, call periodically."""
+        if self._headless:
+            self._retry_device()
         now = time.monotonic()
 
         if self._enter_sleep_on_timeout(now):
@@ -485,13 +591,14 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
             font=_FONT_SM,
             fill='white',
         )
+        link = f' ({sy.net.link_speed}M)' if sy.net.link_speed else ''
         draw.text(
             (0, 43),
-            f'Up:   {sy.uptime_str}',
+            f'Up:   {sy.uptime_str}{link}',
             font=_FONT_SM,
             fill='white',
         )
-        self._nav_hint(draw)
+        self._nav_hint(draw, 'Menu')
 
     def _screen_system(self, draw):
         sy = self._data.system
@@ -529,25 +636,31 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
     # ── Menu renderer ────────────────────────────────────────
 
     def _render_menu(self, draw):
-        draw.text((0, 0), self._menu_title, font=_FONT_SM, fill='white')
-        # Scroll indicator, right-aligned
+        # Scroll indicator, right-aligned; the title is cut short rather
+        # than drawn over it when a caller passes a long one.
         counter = f'{self._menu_sel + 1}/{len(self._menu_items)}'
+        counter_w = int(_FONT_SM.getlength(counter))
         draw.text(
-            (self.W - int(_FONT_SM.getlength(counter)), 0),
+            (self.W - counter_w, 0),
             counter,
             font=_FONT_SM,
             fill='white',
         )
+        title = self._menu_title
+        while title and int(_FONT_SM.getlength(title)) > self.W - counter_w - 4:
+            title = title[:-1]
+        draw.text((0, 0), title, font=_FONT_SM, fill='white')
         draw.line([(0, 10), (self.W, 10)], fill='white', width=1)
 
         visible = 3   # 3 items = no overflow in nav row
         start = max(0, self._menu_sel - visible + 1)
         visible_items = self._menu_items[start:start + visible]
-        for i, (label, _) in enumerate(visible_items):
+        for i, (label, _, value) in enumerate(visible_items):
             y = 13 + i * 13
             idx = start + i
             prefix = '>' if idx == self._menu_sel else ' '
             draw.text((0, y), f'{prefix} {label}', font=_FONT_SM, fill='white')
+            self._menu_value(draw, y, label, value)
 
         draw.line(
             [(0, self.H - 10), (self.W, self.H - 10)],
@@ -558,12 +671,29 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
             draw, self.H - 9, '[\u2191][\u2193] Nav [#]OK [*]Back',
         )
 
+    @staticmethod
+    def _menu_value(draw, y: int, label: str, value: str):
+        """Right-align a menu value, dropping it when it would collide."""
+        if not value:
+            return
+        label_w = int(_FONT_SM.getlength(f'> {label}'))
+        value_w = int(_FONT_SM.getlength(value))
+        if label_w + value_w + 3 > DisplayManager.W:
+            return
+        draw.text(
+            (DisplayManager.W - value_w, y),
+            value,
+            font=_FONT_SM,
+            fill='white',
+        )
+
     # ── Message renderer ─────────────────────────────────────
 
     def _render_message(self, draw):
         """Render the active multiline message centered on screen."""
         lines = self._msg_text.split('\n')
-        y = max(0, (self.H - len(lines) * 14) // 2)
+        bottom = self.H - 12 if self._msg_hint else self.H
+        y = max(0, (bottom - len(lines) * 14) // 2)
         for line in lines:
             w = self.W
             # Center text
@@ -574,6 +704,13 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
                 tw = len(line) * 7
             draw.text(((w - tw) // 2, y), line, font=_FONT_MD, fill='white')
             y += 14
+        if self._msg_hint:
+            draw.line(
+                [(0, self.H - 10), (self.W, self.H - 10)],
+                fill='white',
+                width=1,
+            )
+            self._hint_text(draw, self.H - 9, '[*]Back')
 
     def cleanup(self):
         """Release display resources and ignore cleanup errors."""
