@@ -1,0 +1,60 @@
+name: Wiki
+
+# The wiki is generated from wiki/ in this repository: a push to main that
+# touches those pages mirrors them into <repo>.wiki.git. GitHub's
+# GITHUB_TOKEN cannot push there, so the job needs a personal access token
+# with `repo` scope in the repository secret WIKI_TOKEN.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'wiki/**'
+      - '.github/workflows/wiki.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: wiki
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish wiki pages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Mirror wiki/ into the wiki repository
+        env:
+          WIKI_TOKEN: ${{ secrets.WIKI_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "${WIKI_TOKEN}" ]; then
+            echo "::error::Repository secret WIKI_TOKEN is missing. Create a"
+            echo "::error::personal access token with 'repo' scope and store"
+            echo "::error::it as WIKI_TOKEN."
+            exit 1
+          fi
+
+          remote="https://x-access-token:${WIKI_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git"
+          git clone --depth 1 "${remote}" wiki-remote
+
+          # The repository is the source of truth: pages deleted here are
+          # deleted in the wiki as well.
+          rsync -a --delete --exclude '.git' wiki/ wiki-remote/
+
+          cd wiki-remote
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "Wiki already up to date."
+            exit 0
+          fi
+
+          git commit -m "docs: sync wiki from ${GITHUB_SHA::7}"
+          git push
