@@ -10,11 +10,11 @@ a second, never the whole UI.
 # ============================================================
 
 import logging
+import os
 import re
-import socket
 import subprocess
-import time
-from datetime import datetime
+import sys
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
@@ -29,6 +29,27 @@ SYSFS_NET = '/sys/class/net'
 _LOSS_RE = re.compile(r'(\d+(?:[.,]\d+)?)% packet loss')
 _SYNC_TS_RE = re.compile(r'DestinationTimestamp=([^,}]+)')
 _RTT_RE = re.compile(r'rtt min/avg/max/mdev = [\d.]+/([\d.]+)/')
+_DNS_TIMEOUT = 2
+_DNS_WORKER = """
+import socket
+import sys
+import time
+
+mode, runs, *targets = sys.argv[1:]
+family = socket.AF_INET if mode == 'latency' else socket.AF_UNSPEC
+for target in targets:
+    times = []
+    try:
+        for _ in range(int(runs)):
+            start = time.monotonic()
+            socket.getaddrinfo(target, None, family)
+            times.append((time.monotonic() - start) * 1000)
+    except OSError:
+        continue
+    print(*times)
+    sys.exit(0)
+sys.exit(1)
+"""
 
 
 @dataclass
@@ -171,11 +192,13 @@ def ntp_status() -> NtpStatus:
     try:
         stamp = datetime.strptime(
             ' '.join(fields[1:3]), '%Y-%m-%d %H:%M:%S',
-        )
-    except (IndexError, ValueError):
+        ).replace(tzinfo=timezone.utc)
+    except ValueError:
         log.debug('unparsable NTP timestamp: %r', match.group(1))
         return status
-    status.age_s = max(0.0, (datetime.now() - stamp).total_seconds())
+    status.age_s = max(
+        0.0, (datetime.now(timezone.utc) - stamp).total_seconds(),
+    )
     return status
 
 
@@ -186,16 +209,11 @@ def dns_latency(name: str = '', runs: int = 0) -> DnsLatency:
     long the local resolver chain takes right now.
     """
     target = name or config.DNS_TEST_NAME
-    total_runs = runs or config.DNS_TEST_RUNS
-    times = []
-    for _ in range(max(1, total_runs)):
-        start = time.monotonic()
-        try:
-            socket.getaddrinfo(target, None, socket.AF_INET)
-        except (socket.gaierror, OSError) as e:
-            log.warning('DNS test for %s failed: %s', target, e)
-            return DnsLatency(False, total_runs)
-        times.append((time.monotonic() - start) * 1000)
+    total_runs = max(1, runs or config.DNS_TEST_RUNS)
+    output = _resolve('latency', total_runs, target)
+    if output is None:
+        return DnsLatency(False, total_runs)
+    times = [float(value) for value in output.split()]
 
     return DnsLatency(
         ok=True,
@@ -204,6 +222,28 @@ def dns_latency(name: str = '', runs: int = 0) -> DnsLatency:
         avg_ms=round(sum(times) / len(times), 1),
         max_ms=round(max(times), 1),
     )
+
+
+def dns_available(*targets: str) -> bool:
+    """Check the resolver, trying fallback names within the same deadline."""
+    return _resolve('health', 1, *targets) is not None
+
+
+def _resolve(mode: str, runs: int, *targets: str) -> Optional[str]:
+    # getaddrinfo has no timeout. subprocess.run kills and reaps the worker
+    # on timeout, so a stuck lookup cannot outlive the measurement.
+    try:
+        result = subprocess.run(
+            [sys.executable, '-I', '-c', _DNS_WORKER, mode, str(runs), *targets],
+            capture_output=True,
+            text=True,
+            timeout=_DNS_TIMEOUT,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        log.debug('DNS lookup unavailable for %s: %s', targets, type(e).__name__)
+        return None
+    return result.stdout
 
 
 def _read_sysfs(base: str, name: str) -> str:
@@ -222,6 +262,8 @@ def _timedatectl_show(extra: List[str]) -> Dict[str, str]:
             ['timedatectl', *extra],
             capture_output=True,
             text=True,
+            # timedatectl formats the reply timestamp in its local zone.
+            env={**os.environ, 'TZ': 'UTC', 'LC_ALL': 'C'},
             timeout=5,
             check=False,
         )

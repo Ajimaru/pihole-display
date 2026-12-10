@@ -372,8 +372,11 @@ _PAGE_JS = """
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (!d) return;
-        setText('d-link', d.link_speed
-          ? d.link_speed + 'M ' + d.link_duplex : 'down', !d.carrier);
+        var link = d.carrier
+          ? (d.link_speed ? d.link_speed + 'M' : 'up --')
+            + (d.link_duplex ? ' ' + d.link_duplex : '')
+          : 'down';
+        setText('d-link', link, !d.carrier);
         setText('d-gw', ms(d.gw_ms), !d.gw_ok);
         setText('d-wan', ms(d.wan_ms), !d.wan_ok);
         setText('d-ntp', ntpText(d), !d.ntp_synced);

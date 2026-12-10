@@ -123,9 +123,11 @@ sudo journalctl -u pihole-display -n 20
   - Fix: Verify pin mapping and continuity
   - Note: the service does not exit any more when the panel is missing — it
     logs `running headless` and retries the bus every
-    `DISPLAY_RETRY_INTERVAL` seconds, so the display comes alive by itself
-    once it answers on `0x3C`/`0x3D`. Set `DISPLAY_REQUIRED = True` to get the
-    old fail-fast behaviour while wiring
+    `DISPLAY_RETRY_INTERVAL` seconds at the address configured by
+    `I2C_ADDRESS`. If the solder bridge selects `0x3D`, set
+    `I2C_ADDRESS = 0x3D` in `config.py` and restart the `pihole-display`
+    service. Set `DISPLAY_REQUIRED = True` to get the old fail-fast behaviour
+    while wiring
 - **Network screen shows no link speed, `Net test` reports the link down**
   - Cause: no carrier - cable unplugged, switch port off, or the PHY did
     not come up after a power cycle (`/sys/class/net/eth0/speed` returns an

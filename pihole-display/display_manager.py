@@ -7,11 +7,12 @@
 
 import time
 import logging
+import threading
 from contextlib import contextmanager
 from enum import Enum, auto
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple, Union
 
-from luma.core.device import dummy
+from luma.core.device import device, dummy
 from luma.core.interface.serial import i2c
 from luma.oled.device import ssd1306
 from luma.core.render import canvas
@@ -22,6 +23,38 @@ from data import DataCache
 from version import __version__
 
 log = logging.getLogger(__name__)
+
+
+def normalize_rotation(value) -> Optional[int]:
+    """Return the supported orientation, or None for an invalid value."""
+    if isinstance(value, str):
+        try:
+            value = int(value)
+        except ValueError:
+            return None
+    if isinstance(value, int) and value % 2 == 0:
+        return value % 4
+    return None
+
+
+class _DeferredCleanupDevice(device):
+    """Defer luma's exit hook until the panel is initialized."""
+
+    def __init__(self, const, serial_interface):
+        # luma's base initializer also registers an exit hook holding self,
+        # before the SSD1306 has attempted its first bus write.
+        self._const = const
+        self._serial_interface = serial_interface
+
+    def register_exit_cleanup(self):
+        super().__init__(self._const, self._serial_interface)
+
+
+class _OLED(ssd1306, _DeferredCleanupDevice):
+    """Initialize the SSD1306 before registering its exit cleanup."""
+
+
+MenuValue = Union[str, Callable[[], str]]
 
 # ── Fonts ─────────────────────────────────────────────────────
 
@@ -121,16 +154,18 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
         System menu survives a restart without rewriting the config file.
         """
         self._data = data
-        self._rotate = (
-            config.DISPLAY_ROTATE if rotate is None else rotate % 4
+        self._device_lock = threading.Lock()
+        rotation = normalize_rotation(
+            config.DISPLAY_ROTATE if rotate is None else rotate,
         )
+        self._rotate = 2 if rotation is None else rotation
         log.info('Display rotation: %d degrees', self._rotate * 90)
         self._headless = False
         self._retry_at = 0.0
         self._device = self._init_device()
         self._mode = UIMode.NORMAL
         self._screen_idx = 0
-        self._menu_items: List[Tuple[str, Optional[Callable], str]] = []
+        self._menu_items: List[Tuple[str, Optional[Callable], MenuValue]] = []
         self._menu_sel = 0
         self._menu_title = ''
         self._msg_text = ''
@@ -171,18 +206,26 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
     def _create_device(self):
         """Open the real OLED. Raises when the panel does not answer."""
         serial = i2c(port=config.I2C_PORT, address=config.I2C_ADDRESS)
-        device = ssd1306(
-            serial,
-            width=self.W,
-            height=self.H,
-            rotate=self._rotate,
-        )
+        try:
+            panel = _OLED(
+                serial,
+                width=self.W,
+                height=self.H,
+                rotate=self._rotate,
+            )
+            panel.register_exit_cleanup()
+        except BaseException:
+            try:
+                serial.cleanup()
+            except OSError:
+                log.exception('Closing I2C after OLED initialization failed')
+            raise
         log.info(
             'OLED initialized on I2C%d @ 0x%02X',
             config.I2C_PORT,
             config.I2C_ADDRESS,
         )
-        return device
+        return panel
 
     def _retry_device(self):
         """Swap the headless device for a real OLED once it answers again.
@@ -199,8 +242,10 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
             device = self._create_device()
         except Exception:  # pylint: disable=broad-except
             return
-        old, self._device = self._device, device
-        self._headless = False
+        with self._device_lock:
+            device.rotate = self._rotate
+            old, self._device = self._device, device
+            self._headless = False
         log.info('OLED attached after a headless start - display is live')
         if self._mode == UIMode.SLEEP:
             device.hide()
@@ -215,11 +260,14 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
         luma applies the rotation when it copies the finished frame to the
         panel, so flipping the attribute is enough - no I2C re-init.
         """
-        value %= 4
-        if value == self._rotate or value % 2 != 0:
+        value = normalize_rotation(value)
+        if value is None:
             return
-        self._rotate = value
-        self._device.rotate = value
+        with self._device_lock:
+            if value == self._rotate:
+                return
+            self._device.rotate = value
+            self._rotate = value
         log.info('Display rotation set to %d degrees', value * 90)
 
     @property
@@ -324,8 +372,8 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
         """Open the action menu with the provided entries.
 
         An entry is ``(label, action)`` or ``(label, action, value)``. The
-        optional value is drawn right-aligned in the small font, which is
-        what turns a plain action list into a status menu.
+        optional value is drawn right-aligned in the small font. A value
+        callback is evaluated each time its row is rendered.
         """
         self._menu_items = [self._menu_entry(item) for item in items]
         self._menu_sel = 0
@@ -334,7 +382,7 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
         self._wake()
 
     @staticmethod
-    def _menu_entry(item: Tuple) -> Tuple[str, Optional[Callable], str]:
+    def _menu_entry(item: Tuple) -> Tuple[str, Optional[Callable], MenuValue]:
         """Normalise a menu entry to (label, action, value)."""
         if len(item) >= 3:
             return item[0], item[1], item[2]
@@ -660,7 +708,7 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
             idx = start + i
             prefix = '>' if idx == self._menu_sel else ' '
             draw.text((0, y), f'{prefix} {label}', font=_FONT_SM, fill='white')
-            self._menu_value(draw, y, label, value)
+            self._menu_value(draw, y, label, value() if callable(value) else value)
 
         draw.line(
             [(0, self.H - 10), (self.W, self.H - 10)],

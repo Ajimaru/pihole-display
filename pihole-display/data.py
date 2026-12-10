@@ -451,6 +451,9 @@ class SystemData:
     def __init__(self):
         self._prev_counters: Optional[net_diag.NetCounters] = None
         self._prev_at = 0.0
+        self._gw_at = float('-inf')
+        self._gw = net_diag.PingResult()
+        self._gw_host = ''
         self._wan_at = 0.0
         self._wan = net_diag.PingResult()
         self._dns_at = 0.0
@@ -486,10 +489,8 @@ class SystemData:
     def _net_stats(self, gateway: str) -> NetStats:
         """Collect the cheap network values for one refresh cycle.
 
-        The gateway ping and the interface counters are read every cycle;
-        the internet ping only every NET_WAN_INTERVAL seconds, and the DNS
-        latency is not measured here at all - it blocks far too long to sit
-        in a render loop.
+        Counters are read every cycle. Gateway, internet and DNS samples
+        are reused between their respective sampling intervals.
         """
         net = NetStats()
         link = net_diag.link_info()
@@ -520,9 +521,13 @@ class SystemData:
         net.rx_drops = counters.rx_drops
         net.tx_drops = counters.tx_drops
 
-        gw = net_diag.ping(gateway, count=1, timeout=1)
-        net.gw_ok = gw.ok
-        net.gw_ms = gw.avg_ms
+        if now >= self._gw_at + config.NET_PING_INTERVAL:
+            self._gw_at = now
+            self._gw_host = gateway
+            self._gw = net_diag.ping(gateway, count=1, timeout=1)
+        if gateway == self._gw_host:
+            net.gw_ok = self._gw.ok
+            net.gw_ms = self._gw.avg_ms
 
         if now >= self._wan_at + config.NET_WAN_INTERVAL:
             self._wan_at = now
@@ -619,16 +624,7 @@ class SystemData:
             return False
 
     def _check_dns(self) -> bool:
-        try:
-            socket.setdefaulttimeout(2)
-            socket.getaddrinfo('pi.hole', None)
-            return True
-        except (socket.gaierror, OSError):
-            try:
-                socket.getaddrinfo('google.com', None)
-                return True
-            except (socket.gaierror, OSError):
-                return False
+        return net_diag.dns_available('pi.hole', 'google.com')
 
 
 # ── Central cache ────────────────────────────────────────────

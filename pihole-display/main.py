@@ -24,7 +24,7 @@ from functools import partial
 import config
 import net_diag
 from data import DataCache
-from display_manager import DisplayManager, Screen, UIMode
+from display_manager import DisplayManager, Screen, UIMode, normalize_rotation
 from button_handler import ButtonHandler, ButtonEvent
 from version import __version__
 
@@ -72,14 +72,19 @@ class App:  # pylint: disable=too-few-public-methods
     @staticmethod
     def _saved_rotation(state: dict) -> int:
         """Rotation from the state file, falling back to the config."""
-        try:
-            return int(state.get('display_rotate', config.DISPLAY_ROTATE)) % 4
-        except (TypeError, ValueError):
+        if 'display_rotate' in state:
+            rotation = normalize_rotation(state['display_rotate'])
+            if rotation is not None:
+                return rotation
             log.warning(
-                'Invalid display_rotate in %s, using %d degrees',
-                config.STATE_FILE, config.DISPLAY_ROTATE * 90,
+                'Unsupported display_rotate in %s; using config',
+                config.STATE_FILE,
             )
-            return config.DISPLAY_ROTATE % 4
+        rotation = normalize_rotation(config.DISPLAY_ROTATE)
+        if rotation is None:
+            log.warning('DISPLAY_ROTATE must select 0° or 180°; using 180°')
+            return 2
+        return rotation
 
     def _setup_web(self):
         """Create the web server, or None when it is disabled or broken."""
@@ -280,12 +285,11 @@ class App:  # pylint: disable=too-few-public-methods
         self._display.show_menu(items)
 
     def _menu_unbound(self):
-        net = self._data.system.net
         self._display.show_menu([
             ('Clear cache', self._unbound_flush),
             ('Restart',     self._unbound_restart),
             ('DNS latency', self._unbound_dns_latency,
-             self._fmt_ms(net.dns_ms)),
+             lambda: self._fmt_ms(self._data.system.net.dns_ms)),
         ])
 
     def _menu_status(self):
@@ -327,8 +331,10 @@ class App:  # pylint: disable=too-few-public-methods
         """Status and tests for link, router, internet, clock, throughput."""
         net = self._data.system.net
         self._display.show_menu([
-            ('Ping GW',   self._net_ping_gw,   self._fmt_ms(net.gw_ms)),
-            ('Ping WAN',  self._net_ping_wan,  self._fmt_ms(net.wan_ms)),
+            ('Ping GW',   self._net_ping_gw,
+             lambda: self._fmt_ms(self._data.system.net.gw_ms)),
+            ('Ping WAN',  self._net_ping_wan,
+             lambda: self._fmt_ms(self._data.system.net.wan_ms)),
             ('Net test',  self._net_test,      ''),
             ('NTP',       self._net_ntp_resync, self._ntp_value(net)),
             ('RX/TX',     self._net_link_stats, self._rate_value(net)),
@@ -724,22 +730,36 @@ class App:  # pylint: disable=too-few-public-methods
         """Bounce the interface, which also drops the current SSH session."""
         iface = config.NET_IFACE
         log.warning('Interface reset on %s requested via menu', iface)
+
+        def set_link(state):
+            subprocess.run(
+                ['ip', 'link', 'set', iface, state],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=True,
+            )
+
         with self._display.keep_awake():
             self._display.show_message(f'Reset\n{iface}...', duration=30)
-            for state, wait in (('down', 2), ('up', 4)):
+            down_ok = up_ok = False
+            try:
+                set_link('down')
+                down_ok = True
+                time.sleep(2)
+            except (OSError, subprocess.SubprocessError) as e:
+                log.error('ip link set %s down failed: %s', iface, e)
+            finally:
+                # A timed-out command may have changed the link already.
                 try:
-                    subprocess.run(
-                        ['ip', 'link', 'set', iface, state],
-                        capture_output=True,
-                        text=True,
-                        timeout=10,
-                        check=False,
-                    )
+                    set_link('up')
+                    up_ok = True
                 except (OSError, subprocess.SubprocessError) as e:
-                    log.error('ip link set %s %s failed: %s', iface, state, e)
-                    self._display.show_message('Error!', duration=10)
-                    return
-                time.sleep(wait)
+                    log.error('Restoring link on %s failed: %s', iface, e)
+            if not down_ok or not up_ok:
+                self._display.show_message('Error!', duration=10)
+                return
+            time.sleep(4)
         self._trigger_refresh('Link up')
 
     def _trigger_refresh(self, msg: str = ''):
