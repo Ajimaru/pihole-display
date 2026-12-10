@@ -28,7 +28,7 @@ sudo systemctl restart pihole-display
 
 ### The panel stays dark, the log says "running headless"
 
-```
+```text
 WARNING display_manager: OLED initialization failed (I2C device not found on address: 0x3C) - running headless, retrying every 30s
 ```
 
@@ -99,6 +99,8 @@ Open the Network screen (`#`) and run `Net test`:
 | `NTP --` | clock not synchronised — `NTP` entry restarts `systemd-timesyncd` |
 | `DNS --` | local resolver down — check `pihole-FTL` and `unbound` |
 
+<img src="https://raw.githubusercontent.com/Ajimaru/pihole-display/main/docs/mockups/21_message_net_test.png" width="360" alt="Result screen of the network test">
+
 The same values are on the [web UI](Web-UI#diagnostics-panel) under the
 mirrored display.
 
@@ -119,7 +121,7 @@ last sync and can force a resync.
 
 ## apt warns about `debian.beagleboard.org`
 
-```
+```text
 W: Failed to fetch https://debian.beagleboard.org/... Unable to connect
 ```
 

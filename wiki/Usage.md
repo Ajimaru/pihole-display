@@ -14,8 +14,12 @@ reachable from the [web UI](Web-UI).
 | System | CPU %, temp, RAM, disk (temp shows `--` without a sensor, the BBB kernel has none) | Reboot / shutdown / screen lock / rotate menu |
 | Status | Service health overview, plus `update` next to Pi-hole when a newer Core, Web or FTL release is out | Actions menu, including `Update Pi-hole` when one is available |
 
-Every screen and menu is shown as a rendered PNG on the [Screens](Screens)
-page.
+<img src="https://raw.githubusercontent.com/Ajimaru/pihole-display/main/docs/mockups/01_pihole_active.png" width="360" alt="Pi-hole screen">
+<img src="https://raw.githubusercontent.com/Ajimaru/pihole-display/main/docs/mockups/06_network.png" width="360" alt="Network screen">
+<img src="https://raw.githubusercontent.com/Ajimaru/pihole-display/main/docs/mockups/09b_status_update.png" width="360" alt="Status screen with an update available">
+
+*Pi-hole, Network and Status. Every screen, menu and message is on
+the [Screens](Screens) page.*
 
 ## Button layout
 
@@ -56,9 +60,13 @@ The Network menu carries the values that matter after a reboot or an outage:
 | `RX/TX` | current throughput in kB/s | cumulative counters, errors and drops |
 | `Link reset` | — | bounces `NET_IFACE` (`ip link set … down/up`), after a confirmation |
 
+<img src="https://raw.githubusercontent.com/Ajimaru/pihole-display/main/docs/mockups/14f_menu_network.png" width="360" alt="Network menu with live values">
+
 `Net test` is the quickest way to answer "is the box online?" — the result
 screen names the link speed, gateway, internet, clock and DNS in one go and
 closes with `*`.
+
+<img src="https://raw.githubusercontent.com/Ajimaru/pihole-display/main/docs/mockups/21_message_net_test.png" width="360" alt="Result screen of the network test">
 
 ## Pi-hole updates
 
@@ -72,12 +80,17 @@ When an update is available, the Status action menu (`#`) gains an
 checked afterwards whatever the outcome, so a half-finished update cannot
 leave the network without DNS.
 
+<img src="https://raw.githubusercontent.com/Ajimaru/pihole-display/main/docs/mockups/14e_menu_status_update.png" width="360" alt="Status actions with the Update Pi-hole entry">
+<img src="https://raw.githubusercontent.com/Ajimaru/pihole-display/main/docs/mockups/19e_message_update_ok.png" width="360" alt="Confirmation after a successful Pi-hole update">
+
 ## Unbound DNS latency
 
 The Unbound menu shows the last DNS round trip next to `DNS latency`; a
 single resolution is sampled in the background every `DNS_TEST_INTERVAL`
 (default 60 s). Confirming the entry runs `DNS_TEST_RUNS` resolutions of
 `DNS_TEST_NAME` and shows min / average / max.
+
+<img src="https://raw.githubusercontent.com/Ajimaru/pihole-display/main/docs/mockups/13_menu_unbound.png" width="360" alt="Unbound menu showing the last DNS latency">
 
 ---
 

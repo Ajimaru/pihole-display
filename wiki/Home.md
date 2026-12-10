@@ -27,15 +27,6 @@ gravity, flush caches, restart services.
 | [Screens](Screens) | Every screen and menu as a rendered PNG |
 | [Development](Development) | Project layout, release process, changelog |
 
-## Status
-
-[![Release](https://img.shields.io/github/v/release/Ajimaru/pihole-display?sort=semver&style=flat-square&logo=github)](https://github.com/Ajimaru/pihole-display/releases/latest)
-[![Release workflow](https://img.shields.io/github/actions/workflow/status/Ajimaru/pihole-display/release.yml?style=flat-square&logo=githubactions&logoColor=white&label=release)](https://github.com/Ajimaru/pihole-display/actions/workflows/release.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](https://github.com/Ajimaru/pihole-display/blob/main/LICENSE)
-
-The project is MIT licensed; source, issue tracker and release archives live
-in [Ajimaru/pihole-display](https://github.com/Ajimaru/pihole-display).
-
 ---
 
 <sub>pihole-display v0.2.3 · [Repository](https://github.com/Ajimaru/pihole-display) · [Releases](https://github.com/Ajimaru/pihole-display/releases) · [Issues](https://github.com/Ajimaru/pihole-display/issues) · [Wiki home](Home) · MIT License</sub>

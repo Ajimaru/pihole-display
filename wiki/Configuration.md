@@ -98,6 +98,8 @@ Both survive restarts and upgrades. `display_rotate` overrides
 `DISPLAY_ROTATE` from the config file as soon as it is present; deleting the
 key returns control to the config default.
 
+<img src="https://raw.githubusercontent.com/Ajimaru/pihole-display/main/docs/mockups/14h_menu_system_rotate.png" width="360" alt="System menu with the rotate entry">
+
 ## Sleep and screen lock
 
 `DISPLAY_TIMEOUT` blanks the panel after that many seconds without input

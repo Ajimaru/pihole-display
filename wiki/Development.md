@@ -48,6 +48,8 @@ python3 docs/generate_mockups.py
 The result lands in `docs/mockups/` at 4× scale (actual display:
 128×64 px) and is published on the [Screens](Screens) page.
 
+<img src="https://raw.githubusercontent.com/Ajimaru/pihole-display/main/docs/mockups/00_splash.png" width="360" alt="Splash screen rendered by the mockup generator">
+
 ## Releases
 
 A release is cut by pushing a tag. `scripts/release.sh` sets `version.py`,
