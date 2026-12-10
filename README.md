@@ -10,6 +10,7 @@ or from a browser, through a built-in web UI that mirrors the display.
 
 [![Release](https://img.shields.io/github/v/release/Ajimaru/pihole-display?sort=semver&style=flat-square&logo=github)](https://github.com/Ajimaru/pihole-display/releases/latest)
 [![Release workflow](https://img.shields.io/github/actions/workflow/status/Ajimaru/pihole-display/release.yml?style=flat-square&logo=githubactions&logoColor=white&label=release)](https://github.com/Ajimaru/pihole-display/actions/workflows/release.yml)
+[![Checks](https://img.shields.io/github/actions/workflow/status/Ajimaru/pihole-display/checks.yml?style=flat-square&logo=githubactions&logoColor=white&label=checks)](https://github.com/Ajimaru/pihole-display/actions/workflows/checks.yml)
 [![Downloads](https://img.shields.io/github/downloads/Ajimaru/pihole-display/total?style=flat-square&logo=github)](https://github.com/Ajimaru/pihole-display/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![Python](https://img.shields.io/badge/python-%E2%89%A53.10-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)

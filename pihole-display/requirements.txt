@@ -1,4 +1,8 @@
-luma.oled>=3.16.0
-Pillow>=13.0.0
-requests>=2.34.2
-psutil>=7.2.2
+# Lower bounds are what the code needs; the upper bound stops a new major
+# from landing on an appliance that nobody watches while it installs. A
+# major bump (luma 4, Pillow 14, ...) is a deliberate change: raise the
+# bound here after checking the API the code actually uses.
+luma.oled>=3.16.0,<4
+Pillow>=12.1.1,<14
+requests>=2.34.2,<3
+psutil>=7.2.2,<8

@@ -84,7 +84,7 @@ PY
     fi
 fi
 
-cp -r ./* "$INSTALL_DIR/"
+cp -R ./* "$INSTALL_DIR/"
 
 # A broken override stops the service at import time, so check it while the
 # installer is still on screen. compile() rather than py_compile keeps

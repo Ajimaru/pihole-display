@@ -4,17 +4,17 @@
 # data.py — Data retrieval: Pi-hole, Unbound, System
 # ============================================================
 
+import logging
+import re
+import socket
 import subprocess
 import time
-import logging
-import socket
-import re
 from dataclasses import dataclass, field
 from typing import Optional
 
+import psutil
 import requests
 import urllib3
-import psutil
 
 import config
 import net_diag

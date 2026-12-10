@@ -14,8 +14,8 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 import psutil
@@ -190,6 +190,8 @@ def ntp_status() -> NtpStatus:
         return status
     fields = match.group(1).strip().split()
     try:
+        # DestinationTimestamp comes as UTC (the other stamps in the
+        # reply are local), so the age has to be taken in UTC as well.
         stamp = datetime.strptime(
             ' '.join(fields[1:3]), '%Y-%m-%d %H:%M:%S',
         ).replace(tzinfo=timezone.utc)
@@ -213,7 +215,13 @@ def dns_latency(name: str = '', runs: int = 0) -> DnsLatency:
     output = _resolve('latency', total_runs, target)
     if output is None:
         return DnsLatency(False, total_runs)
-    times = [float(value) for value in output.split()]
+    try:
+        times = [float(value) for value in output.split()]
+    except ValueError:
+        log.warning('unparsable DNS latency output: %r', output[:80])
+        return DnsLatency(False, total_runs)
+    if not times:
+        return DnsLatency(False, total_runs)
 
     return DnsLatency(
         ok=True,
