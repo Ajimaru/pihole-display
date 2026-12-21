@@ -107,6 +107,11 @@ class ReleaseChecker:  # pylint: disable=too-few-public-methods
                 'User-Agent': f'pihole-display/{__version__}',
             },
         )
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        # An opener that only knows HTTPS: file:// or plain http:// URLs
+        # cannot be opened through it, whatever API_URL is set to.
+        opener = urllib.request.OpenerDirector()
+        opener.add_handler(urllib.request.HTTPSHandler())
+        opener.add_handler(urllib.request.HTTPErrorProcessor())
+        with opener.open(request, timeout=TIMEOUT) as response:
             payload = json.loads(response.read(MAX_BODY).decode('utf-8'))
         return payload.get('tag_name', '')

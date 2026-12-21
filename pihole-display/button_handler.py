@@ -6,19 +6,23 @@
 # All buttons: active-low (4.7K pull-up on board)
 # ============================================================
 
+import contextlib
 import logging
 import threading
 import time
+from dataclasses import dataclass
 from enum import Enum, auto
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 try:
     import gpiod  # type: ignore[import-not-found]
     from gpiod.line import Direction, Value  # type: ignore[import-not-found]
+    HAVE_GPIOD = True
 except ImportError:
     gpiod = None
     Direction = None
     Value = None
+    HAVE_GPIOD = False
 
 import config
 
@@ -37,6 +41,16 @@ class ButtonEvent(Enum):
     BACK_SHORT = auto()   # * short
     BACK_LONG = auto()   # * long -> Home
     BACK_HOLD = auto()   # * held for HOLD_MS -> unlock screen
+
+
+@dataclass
+class _ButtonState:
+    """Debounce and press tracking for one button."""
+
+    last_value: Any
+    debounce_end: float = 0.0
+    pressed_since: Optional[float] = None
+    hold_fired: bool = False
 
 
 class ButtonHandler:
@@ -74,10 +88,9 @@ class ButtonHandler:
         if self._thread:
             self._thread.join(timeout=2)
         if self._request and not (self._thread and self._thread.is_alive()):
-            try:
+            # A request the poll thread already released raises here.
+            with contextlib.suppress(Exception):
                 self._request.release()
-            except Exception:  # pylint: disable=broad-except
-                pass  # already released
             self._request = None
         log.info('Button handler stopped')
 
@@ -91,7 +104,7 @@ class ButtonHandler:
     # ── gpiod v2 ─────────────────────────────────────────────
 
     def _poll_with_gpiod(self):  # pylint: disable=too-many-locals
-        if gpiod is None or Direction is None or Value is None:
+        if not HAVE_GPIOD:
             raise ImportError('gpiod not available')
 
         pins = list(self._PINS.values())
@@ -116,34 +129,25 @@ class ButtonHandler:
 
     def _poll_gpiod_lines(self, pins, names):
         """Poll the requested gpiod lines until the handler is stopped."""
-        # State: {pin: (pressed_since_ts or None)}
-        pressed_since = {p: None for p in pins}
         # HIGH = not pressed
-        last_state = {p: Value.ACTIVE for p in pins}
-        debounce_end = {p: 0.0 for p in pins}
-        hold_fired = {p: False for p in pins}
+        states = {p: _ButtonState(last_value=Value.ACTIVE) for p in pins}
 
         while self._running:
             now = time.monotonic()
             vals = self._request.get_values(pins)
 
             for i, pin in enumerate(pins):
+                state = states[pin]
                 val = vals[i]
-                pressed = val == Value.INACTIVE   # LOW = pressed
-                was_pressed = last_state[pin] == Value.INACTIVE
                 self._process_button_transition(
-                    key=pin,
-                    name=names[i],
-                    pressed=pressed,
-                    was_pressed=was_pressed,
+                    state,
+                    names[i],
+                    pressed=val == Value.INACTIVE,   # LOW = pressed
+                    was_pressed=state.last_value == Value.INACTIVE,
                     now=now,
-                    debounce_end=debounce_end,
-                    last_state=last_state,
-                    new_state=val,
-                    pressed_since=pressed_since,
-                    hold_fired=hold_fired,
+                    new_value=val,
                 )
-                self._check_hold(pin, names[i], now, pressed_since, hold_fired)
+                self._check_hold(state, names[i], now)
 
             time.sleep(0.05)   # 50ms polling
 
@@ -158,10 +162,7 @@ class ButtonHandler:
         }
         self._export_gpios(gpio_nums)
 
-        pressed_since = {n: None for n in gpio_nums}
-        last_state = {n: 1 for n in gpio_nums}
-        debounce_end = {n: 0.0 for n in gpio_nums}
-        hold_fired = {n: False for n in gpio_nums}
+        states = {n: _ButtonState(last_value=1) for n in gpio_nums}
 
         log.info('sysfs GPIO fallback active')
 
@@ -177,21 +178,16 @@ class ButtonHandler:
                 except (OSError, ValueError):
                     continue
 
-                pressed = val == 0
-                was_pressed = last_state[name] == 0
+                state = states[name]
                 self._process_button_transition(
-                    key=name,
-                    name=name,
-                    pressed=pressed,
-                    was_pressed=was_pressed,
+                    state,
+                    name,
+                    pressed=val == 0,
+                    was_pressed=state.last_value == 0,
                     now=now,
-                    debounce_end=debounce_end,
-                    last_state=last_state,
-                    new_state=val,
-                    pressed_since=pressed_since,
-                    hold_fired=hold_fired,
+                    new_value=val,
                 )
-                self._check_hold(name, name, now, pressed_since, hold_fired)
+                self._check_hold(state, name, now)
 
             time.sleep(0.05)
 
@@ -216,55 +212,49 @@ class ButtonHandler:
 
     def _process_button_transition(
         self,
-        key,
+        state: _ButtonState,
         name: str,
+        *,
         pressed: bool,
         was_pressed: bool,
         now: float,
-        debounce_end: dict,
-        last_state: dict,
-        new_state,
-        pressed_since: dict,
-        hold_fired: dict,
-    ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        new_value,
+    ):
         """Apply debounce and emit short/long press events on release edges."""
         if pressed == was_pressed:
             return
-        if now < debounce_end[key]:
+        if now < state.debounce_end:
             return
 
-        debounce_end[key] = now + config.DEBOUNCE_MS / 1000.0
-        last_state[key] = new_state
+        state.debounce_end = now + config.DEBOUNCE_MS / 1000.0
+        state.last_value = new_value
 
         if pressed:
-            pressed_since[key] = now
+            state.pressed_since = now
             return
 
-        started = pressed_since.get(key)
+        started = state.pressed_since
         if started is None:
             return
 
         held = now - started
-        pressed_since[key] = None
-        if hold_fired[key]:
+        state.pressed_since = None
+        if state.hold_fired:
             # The hold event already fired while the button was down
-            hold_fired[key] = False
+            state.hold_fired = False
             return
         kind = 'long' if held >= config.LONG_PRESS_MS / 1000.0 else 'short'
         event = self._make_event(name, kind)
         if event:
             self._dispatch(event)
 
-    def _check_hold(
-        self, key, name: str, now: float, pressed_since: dict,
-        hold_fired: dict,
-    ):  # pylint: disable=too-many-arguments,too-many-positional-arguments
+    def _check_hold(self, state: _ButtonState, name: str, now: float):
         """Emit a hold event once a button has been down for HOLD_MS."""
-        started = pressed_since.get(key)
-        if started is None or hold_fired[key]:
+        started = state.pressed_since
+        if started is None or state.hold_fired:
             return
         if now - started >= config.HOLD_MS / 1000.0:
-            hold_fired[key] = True
+            state.hold_fired = True
             event = self._make_event(name, 'hold')
             if event:
                 self._dispatch(event)

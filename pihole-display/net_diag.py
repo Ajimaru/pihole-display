@@ -12,7 +12,7 @@ a second, never the whole UI.
 import logging
 import os
 import re
-import subprocess
+import subprocess  # nosec B404
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -106,9 +106,11 @@ def ping(host: str, count: int = 1, timeout: int = 2) -> PingResult:
     """Send `count` ICMP echoes to `host` and return the average RTT."""
     if not host:
         return PingResult()
-    cmd = ['ping', '-n', '-q', '-c', str(count), '-W', str(timeout), host]
+    cmd = [
+        config.PING_CMD, '-n', '-q', '-c', str(count), '-W', str(timeout), host,
+    ]
     try:
-        res = subprocess.run(
+        res = subprocess.run(  # nosec B603 # nosemgrep
             cmd,
             capture_output=True,
             text=True,
@@ -241,7 +243,7 @@ def _resolve(mode: str, runs: int, *targets: str) -> Optional[str]:
     # getaddrinfo has no timeout. subprocess.run kills and reaps the worker
     # on timeout, so a stuck lookup cannot outlive the measurement.
     try:
-        result = subprocess.run(
+        result = subprocess.run(  # nosec B603 # nosemgrep
             [sys.executable, '-I', '-c', _DNS_WORKER, mode, str(runs), *targets],
             capture_output=True,
             text=True,
@@ -266,8 +268,8 @@ def _read_sysfs(base: str, name: str) -> str:
 def _timedatectl_show(extra: List[str]) -> Dict[str, str]:
     """Run timedatectl and return its key=value output as a dict."""
     try:
-        res = subprocess.run(
-            ['timedatectl', *extra],
+        res = subprocess.run(  # nosec B603 # nosemgrep
+            [config.TIMEDATECTL_CMD, *extra],
             capture_output=True,
             text=True,
             # timedatectl formats the reply timestamp in its local zone.

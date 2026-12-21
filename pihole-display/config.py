@@ -11,8 +11,8 @@ import runpy
 # --- I2C Display ---
 I2C_PORT = 2      # /dev/i2c-2 (P9_19=SCL, P9_20=SDA)
 I2C_ADDRESS = 0x3C   # SSD1306/SSD1315 default (0x3D if solder bridge is set)
-DISPLAY_ROTATE = 2   # 0=0°, 2=180°; the System menu can flip
-                     # it at runtime, state.json then wins
+# 0=0°, 2=180°; the System menu can flip it at runtime, state.json then wins
+DISPLAY_ROTATE = 2
 # A missing panel must not take the web UI down with it. Unless this is set,
 # the app keeps running without a display and picks one up as soon as it
 # answers on the bus again.
@@ -38,7 +38,7 @@ PIHOLE_TLS_VERIFY = True
 PIHOLE_SETUPVARS = '/etc/pihole/setupVars.conf'
 # Pi-hole v6 password. Leave empty to log in with Pi-hole's local CLI
 # password file (needs root, which the service runs as).
-PIHOLE_PASSWORD = ''
+PIHOLE_PASSWORD = ''  # nosec B105 # empty = use cli_pw
 PIHOLE_CLI_PW = '/etc/pihole/cli_pw'
 # Pi-hole writes the installed component versions here; read directly so
 # an update can be verified while FTL is restarting and the API is down.
@@ -77,9 +77,21 @@ PAUSE_OPTIONS = [
 # the answer in the web UI footer. 0 disables the request entirely.
 SELF_UPDATE_CHECK_INTERVAL = 86400
 
+# --- System tools ---------------------------------------------------
+# Absolute paths of the programs the app runs, so a modified PATH cannot
+# swap them out. Defaults match Debian (usrmerge) and Pi-hole's installer.
+SYSTEMCTL_CMD = '/usr/bin/systemctl'
+TIMEDATECTL_CMD = '/usr/bin/timedatectl'
+IP_CMD = '/usr/bin/ip'
+PING_CMD = '/usr/bin/ping'
+PIHOLE_CMD = '/usr/local/bin/pihole'
+UNBOUND_CONTROL_CMD = '/usr/sbin/unbound-control'
+
 # --- Webserver (OLED mirror + clickable buttons) ---
 WEB_ENABLED = True          # False disables the web UI entirely
-WEB_HOST = '0.0.0.0'        # '127.0.0.1' = local only (SSH tunnel)
+# '127.0.0.1' = local only (SSH tunnel). Binding all interfaces is the
+# point of the LAN web UI, which sits behind a login.
+WEB_HOST = '0.0.0.0'  # nosec B104
 WEB_PORT = 8080             # Pi-hole admin already uses :80
 WEB_USER = 'admin'          # Login name
 WEB_AUTH_FILE = '/var/lib/pihole-display/web_auth.json'

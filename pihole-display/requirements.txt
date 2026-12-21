@@ -3,6 +3,6 @@
 # major bump (luma 4, Pillow 14, ...) is a deliberate change: raise the
 # bound here after checking the API the code actually uses.
 luma.oled>=3.16.0,<4
-Pillow>=12.1.1,<14
+Pillow>=13.0.0,<14
 requests>=2.34.2,<3
 psutil>=7.2.2,<8
