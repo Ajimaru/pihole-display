@@ -13,7 +13,7 @@ or from a browser, through a built-in web UI that mirrors the display.
 [![Checks](https://img.shields.io/github/actions/workflow/status/Ajimaru/pihole-display/checks.yml?style=flat-square&logo=githubactions&logoColor=white&label=checks)](https://github.com/Ajimaru/pihole-display/actions/workflows/checks.yml)
 [![Downloads](https://img.shields.io/github/downloads/Ajimaru/pihole-display/total?style=flat-square&logo=github)](https://github.com/Ajimaru/pihole-display/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-[![Python](https://img.shields.io/badge/python-%E2%89%A53.10-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-%E2%89%A53.11-blue?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/platform-BeagleBone%20Black-green?style=flat-square&logo=linux&logoColor=white)](https://www.beagleboard.org/boards/beaglebone-black)
 [![Pi-hole](https://img.shields.io/badge/Pi--hole-v6-%23f60d1a?style=flat-square&logo=pi-hole&logoColor=white)](https://pi-hole.net/)
 

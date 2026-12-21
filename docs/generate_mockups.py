@@ -37,13 +37,20 @@ SCALE = 4  # 4x enlarged for better readability
 OUT_DIR = os.path.join(DOCS_DIR, 'mockups')
 os.makedirs(OUT_DIR, exist_ok=True)
 
-# Fixed clock so mockups don't change on every run
-dm.time = SimpleNamespace(
-    strftime=lambda fmt: '14:32',
-    monotonic=time.monotonic,
-)
+
+def _fixed_clock(_fmt):
+    """Fixed clock so mockups don't change on every run."""
+    return '14:32'
+
+
+def _dummy_device(self):
+    """Render into memory instead of opening the OLED."""
+    return dummy(width=self.W, height=self.H, mode='1')
+
+
+dm.time = SimpleNamespace(strftime=_fixed_clock, monotonic=time.monotonic)
 dm.DisplayManager._init_device = (  # pylint: disable=protected-access
-    lambda self: dummy(width=self.W, height=self.H, mode='1')
+    _dummy_device
 )
 
 PIHOLE = PiholeStats(

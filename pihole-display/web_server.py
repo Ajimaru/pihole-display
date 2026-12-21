@@ -484,7 +484,8 @@ class _Handler(BaseHTTPRequestHandler):
                 problem, forced=auth.must_change(),
             ))
             return
-        auth.set_password(password)
+        # password_problem() above enforces the password rules.
+        auth.set_password(password)  # nosemgrep
         # set_password drops every session, so issue a fresh one instead of
         # bouncing the user back to the login form they just came through.
         self._redirect('/', extra=[self._cookie(auth.create_session())])

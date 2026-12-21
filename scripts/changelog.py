@@ -94,10 +94,8 @@ def render(order, grouped, breaking, version, previous, repository):
 
     if previous and repository:
         tag = f'v{version}' if version else 'HEAD'
-        out += [
-            f'**Full changelog**: https://github.com/{repository}'
-            f'/compare/{previous}...{tag}',
-        ]
+        compare = f'https://github.com/{repository}/compare/{previous}...{tag}'
+        out.append(f'**Full changelog**: {compare}')
 
     return '\n'.join(out).rstrip() + '\n'
 

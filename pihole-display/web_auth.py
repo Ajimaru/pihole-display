@@ -22,7 +22,7 @@ log = logging.getLogger(__name__)
 
 # The password every fresh install starts with. It is public (it is in the
 # repository), so must_change is set until the user picks a new one.
-DEFAULT_PASSWORD = 'pihole'
+DEFAULT_PASSWORD = 'pihole'  # nosec B105 # noqa
 
 MIN_PASSWORD_LEN = 8
 

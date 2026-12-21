@@ -3,7 +3,7 @@ name: Tests
 # The unit tests cover the parts that run without hardware: parsers,
 # password rules, the config overlay and the menu helpers.
 #
-# The matrix is the compatibility promise from the README (Python 3.10 and
+# The matrix is the compatibility promise from the README (Python 3.11 and
 # newer): every advertised version compiles the modules and runs the tests,
 # so a dependency or syntax change cannot quietly drop the floor.
 
@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.10', '3.11', '3.12', '3.13']
+        python: ['3.11', '3.12', '3.13']
     steps:
       - uses: actions/checkout@v7
 

@@ -16,7 +16,7 @@ import json
 import logging
 import os
 import signal
-import subprocess
+import subprocess  # nosec B404
 import threading
 import time
 from functools import partial
@@ -399,8 +399,8 @@ class App:  # pylint: disable=too-few-public-methods
             'Rebooting...' if command == 'reboot' else 'Shutting\ndown...',
             duration=60,
         )
-        result = subprocess.run(
-            ['systemctl', command],
+        result = subprocess.run(  # nosec B603 # nosemgrep
+            [config.SYSTEMCTL_CMD, command],
             capture_output=True,
             text=True,
             timeout=15,
@@ -480,8 +480,8 @@ class App:  # pylint: disable=too-few-public-methods
             duration=UPDATE_TIMEOUT,
         )
         try:
-            result = subprocess.run(
-                ['pihole', '-up'],
+            result = subprocess.run(  # nosec B603 # nosemgrep
+                [config.PIHOLE_CMD, '-up'],
                 capture_output=True,
                 text=True,
                 timeout=UPDATE_TIMEOUT,
@@ -508,8 +508,8 @@ class App:  # pylint: disable=too-few-public-methods
     def _refresh_version_file():
         """Have Pi-hole rewrite /etc/pihole/versions."""
         try:
-            subprocess.run(
-                ['pihole', 'updatechecker'],
+            subprocess.run(  # nosec B603 # nosemgrep
+                [config.PIHOLE_CMD, 'updatechecker'],
                 capture_output=True,
                 timeout=120,
                 check=False,
@@ -564,8 +564,8 @@ class App:  # pylint: disable=too-few-public-methods
         Without this a half-finished update takes DNS down for the whole
         network until somebody notices and starts it by hand.
         """
-        active = subprocess.run(
-            ['systemctl', 'is-active', '--quiet', 'pihole-FTL'],
+        active = subprocess.run(  # nosec B603 # nosemgrep
+            [config.SYSTEMCTL_CMD, 'is-active', '--quiet', 'pihole-FTL'],
             timeout=15,
             check=False,
         )
@@ -574,8 +574,8 @@ class App:  # pylint: disable=too-few-public-methods
 
         log.error('pihole-FTL is down after the update - starting it')
         self._display.show_message('Restarting\nPi-hole DNS...', duration=30)
-        started = subprocess.run(
-            ['systemctl', 'start', 'pihole-FTL'],
+        started = subprocess.run(  # nosec B603 # nosemgrep
+            [config.SYSTEMCTL_CMD, 'start', 'pihole-FTL'],
             capture_output=True,
             text=True,
             timeout=60,
@@ -590,8 +590,8 @@ class App:  # pylint: disable=too-few-public-methods
 
     def _pihole_restart(self):
         self._display.show_message('Pi-hole\nRestarting...')
-        subprocess.run(
-            ['pihole', 'restartdns'],
+        subprocess.run(  # nosec B603 # nosemgrep
+            [config.PIHOLE_CMD, 'restartdns'],
             capture_output=True,
             timeout=15,
             check=False,
@@ -607,8 +607,8 @@ class App:  # pylint: disable=too-few-public-methods
 
     def _unbound_restart(self):
         self._display.show_message('Unbound\nRestarting...')
-        subprocess.run(
-            ['systemctl', 'restart', 'unbound'],
+        subprocess.run(  # nosec B603 # nosemgrep
+            [config.SYSTEMCTL_CMD, 'restart', 'unbound'],
             capture_output=True,
             timeout=15,
             check=False,
@@ -710,8 +710,8 @@ class App:  # pylint: disable=too-few-public-methods
         with self._display.keep_awake():
             self._display.show_message('NTP\nresync...', duration=30)
             try:
-                subprocess.run(
-                    ['systemctl', 'restart', 'systemd-timesyncd'],
+                subprocess.run(  # nosec B603 # nosemgrep
+                    [config.SYSTEMCTL_CMD, 'restart', 'systemd-timesyncd'],
                     capture_output=True,
                     text=True,
                     timeout=20,
@@ -732,8 +732,8 @@ class App:  # pylint: disable=too-few-public-methods
         log.warning('Interface reset on %s requested via menu', iface)
 
         def set_link(state):
-            subprocess.run(
-                ['ip', 'link', 'set', iface, state],
+            subprocess.run(  # nosec B603 # nosemgrep
+                [config.IP_CMD, 'link', 'set', iface, state],
                 capture_output=True,
                 text=True,
                 timeout=10,

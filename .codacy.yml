@@ -1,0 +1,20 @@
+---
+# Codacy analysis configuration.
+#
+# The tests use plain `assert`, mocks and literal passwords on purpose, which
+# the security linters report as findings. They are excluded per engine
+# instead of globally, so the test files still count towards the metrics
+# (complexity, duplication) and stay covered by the other tools.
+engines:
+  bandit:
+    exclude_paths:
+      - 'tests/**'
+  prospector:
+    exclude_paths:
+      - 'tests/**'
+  opengrep:
+    exclude_paths:
+      - 'tests/**'
+  pylintpython3:
+    exclude_paths:
+      - 'tests/**'

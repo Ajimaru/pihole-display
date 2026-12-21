@@ -207,6 +207,10 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
         """Open the real OLED. Raises when the panel does not answer."""
         serial = i2c(port=config.I2C_PORT, address=config.I2C_ADDRESS)
         try:
+            # ssd1306.__init__ comes first in the MRO. Without luma
+            # installed, pylint checks against _DeferredCleanupDevice's
+            # signature instead (no-value-for-parameter, unexpected kwarg).
+            # pylint: disable-next=E1120,E1123
             panel = _OLED(
                 serial,
                 width=self.W,
@@ -239,16 +243,16 @@ class DisplayManager:  # pylint: disable=too-many-instance-attributes
             return
         self._retry_at = now + config.DISPLAY_RETRY_INTERVAL
         try:
-            device = self._create_device()
+            panel = self._create_device()
         except Exception:  # pylint: disable=broad-except
             return
         with self._device_lock:
-            device.rotate = self._rotate
-            old, self._device = self._device, device
+            panel.rotate = self._rotate
+            old, self._device = self._device, panel
             self._headless = False
         log.info('OLED attached after a headless start - display is live')
         if self._mode == UIMode.SLEEP:
-            device.hide()
+            panel.hide()
         try:
             old.cleanup()
         except (AttributeError, OSError):

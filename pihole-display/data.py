@@ -7,7 +7,7 @@
 import logging
 import re
 import socket
-import subprocess
+import subprocess  # nosec B404
 import time
 from dataclasses import dataclass, field
 from typing import Optional
@@ -298,8 +298,8 @@ class PiholeAPI:
     def flush_cache(self) -> bool:
         """Trigger a Pi-hole DNS reload to flush resolver cache."""
         try:
-            result = subprocess.run(
-                ['pihole', 'restartdns', 'reload'],
+            result = subprocess.run(  # nosec B603 # nosemgrep
+                [config.PIHOLE_CMD, 'restartdns', 'reload'],
                 capture_output=True, timeout=15, check=False
             )
             return result.returncode == 0
@@ -310,8 +310,8 @@ class PiholeAPI:
     def update_gravity(self) -> bool:
         """Run a gravity update via the Pi-hole CLI."""
         try:
-            result = subprocess.run(
-                ['pihole', '-g'],
+            result = subprocess.run(  # nosec B603 # nosemgrep
+                [config.PIHOLE_CMD, '-g'],
                 capture_output=True, timeout=300, check=False
             )
             return result.returncode == 0
@@ -343,8 +343,8 @@ class UnboundData:
         """Fetch Unbound stats using `unbound-control stats_noreset`."""
         stats = UnboundStats()
         try:
-            result = subprocess.run(
-                ['unbound-control', 'stats_noreset'],
+            result = subprocess.run(  # nosec B603 # nosemgrep
+                [config.UNBOUND_CONTROL_CMD, 'stats_noreset'],
                 capture_output=True,
                 text=True,
                 timeout=5,
@@ -388,8 +388,8 @@ class UnboundData:
     def flush_cache(self) -> bool:
         """Flush the whole Unbound cache (everything below the root zone)."""
         try:
-            result = subprocess.run(
-                ['unbound-control', 'flush_zone', '.'],
+            result = subprocess.run(  # nosec B603 # nosemgrep
+                [config.UNBOUND_CONTROL_CMD, 'flush_zone', '.'],
                 capture_output=True, timeout=10, check=False
             )
             return result.returncode == 0
@@ -565,12 +565,12 @@ class SystemData:
                 sock.connect(('8.8.8.8', 80))
                 return sock.getsockname()[0]
         except OSError:
-            return '0.0.0.0'
+            return '0.0.0.0'  # nosec B104 # display text, no bind
 
     def _get_gateway(self) -> str:
         try:
-            result = subprocess.run(
-                ['ip', 'route', 'show', 'default'],
+            result = subprocess.run(  # nosec B603 # nosemgrep
+                [config.IP_CMD, 'route', 'show', 'default'],
                 capture_output=True,
                 text=True,
                 timeout=3,
@@ -612,8 +612,8 @@ class SystemData:
 
     def _service_running(self, name: str) -> bool:
         try:
-            result = subprocess.run(
-                ['systemctl', 'is-active', name],
+            result = subprocess.run(  # nosec B603 # nosemgrep
+                [config.SYSTEMCTL_CMD, 'is-active', name],
                 capture_output=True,
                 text=True,
                 timeout=3,

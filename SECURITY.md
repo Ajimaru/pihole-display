@@ -16,8 +16,8 @@ response time. You will get an answer once the report has been looked at.
 
 ## Scope
 
-pihole-display runs as root: it reads Pi-hole's local CLI password
-(`/etc/pihole/cli_pw`) and can restart services, reboot and shut down the
-system. Issues that let other users or the network trigger these actions are
-in scope. Vulnerabilities in Pi-hole or Unbound themselves should be reported
+pihole-display runs as root. It reads Pi-hole's local CLI password
+(`/etc/pihole/cli_pw`), and its menus restart Pi-hole and Unbound, reboot
+the device and shut it down. Report any way for another local user or a
+network client to trigger these actions without logging in. Vulnerabilities in Pi-hole or Unbound themselves should be reported
 to those projects.
